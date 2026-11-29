@@ -63,6 +63,9 @@ def parent(table: MutableMapping, path: tuple[str, ...], make_table) -> MutableM
     return table
 
 
+_INSTALLER_OPEN = re.compile(r"\s*# >>> (.+) >>>\s*")
+
+
 def marker_blocks(text: str) -> list[str]:
     """Protect complete installer-owned blocks, not just their marker lines."""
     lines = text.splitlines(keepends=True)
@@ -70,7 +73,7 @@ def marker_blocks(text: str) -> list[str]:
     start = None
     name = None
     for i, line in enumerate(lines):
-        opening = re.fullmatch(r"\s*# >>> (.+) >>>\s*", line)
+        opening = _INSTALLER_OPEN.fullmatch(line)
         closing = re.fullmatch(r"\s*# <<< (.+) <<<\s*", line)
         if opening:
             if start is not None:
@@ -86,14 +89,11 @@ def marker_blocks(text: str) -> list[str]:
     return blocks
 
 
-_INSTALLER_OPEN = re.compile(r"^\s*# >>> .+ >>>\s*$")
-
-
 def _detach_installer_suffix(table: Any) -> list[tuple[Any, Any]] | None:
-    """Return trailing body items when they contain an installer opener.
+    """Remove the table body from its last installer opener and return that tail.
 
-    tomlkit appends a new key after comments stored at the end of a table.
-    An opener in that tail places the new key inside the protected block.
+    The caller appends the tail after the new key. tomlkit would otherwise
+    write the key after an earlier opener, inside the protected block.
     """
     import tomlkit.items
 
@@ -103,12 +103,15 @@ def _detach_installer_suffix(table: Any) -> list[tuple[Any, Any]] | None:
     start = len(body)
     while start and body[start - 1][0] is None:
         start -= 1
-    suffix = body[start:]
-    if not any(
-        isinstance(item, tomlkit.items.Comment) and _INSTALLER_OPEN.match(item.as_string())
-        for _, item in suffix
-    ):
+    openers = [
+        i for i in range(start, len(body))
+        if isinstance(body[i][1], tomlkit.items.Comment)
+        and _INSTALLER_OPEN.fullmatch(body[i][1].as_string())
+    ]
+    if not openers:
         return None
+    start = openers[-1]
+    suffix = body[start:]
     del body[start:]
     return suffix
 
