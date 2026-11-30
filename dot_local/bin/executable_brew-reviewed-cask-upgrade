@@ -717,6 +717,22 @@ lookup_github_release() {
       fi
     fi
   fi
+  # Read each valid flag before checking the other fields: a malformed record
+  # must not hide a draft or prerelease. "null" keeps the columns aligned.
+  release_values="$("$JQ_BIN" -r --arg tag "$RELEASE_TAG" '
+    def flag: if type == "boolean" then tostring else "null" end;
+    if type == "object" and .tag_name == $tag then
+      [(.draft | flag), (.prerelease | flag)]
+    else
+      ["null", "null"]
+    end | @tsv
+  ' "$output_file")" || {
+    RELEASE_GATE_REASON="GitHub Release metadata is malformed or does not match the download tag"
+    return 1
+  }
+  IFS=$'\t' read -r RELEASE_DRAFT RELEASE_PRERELEASE <<<"$release_values"
+  if [[ "$RELEASE_DRAFT" == null ]]; then RELEASE_DRAFT=""; fi
+  if [[ "$RELEASE_PRERELEASE" == null ]]; then RELEASE_PRERELEASE=""; fi
   if ! "$JQ_BIN" -e \
     --arg tag "$RELEASE_TAG" \
     --arg prefix "https://github.com/$RELEASE_OWNER/$RELEASE_REPO/releases/tag/" '
@@ -982,8 +998,8 @@ cask_evaluate_cooldown() {
   fi
 
   # Collect every applicable kind; the displayed reason stays first-match.
-  # Draft and prerelease flags count whenever the Release record was read,
-  # even if asset or freshness verification failed afterwards.
+  # Valid draft and prerelease flags count once the Release tag matches, even
+  # if the rest of the record, its asset, or its freshness fails verification.
   if [[ "$RELEASE_DRAFT" == "true" ]]; then RELEASE_BLOCKED_BY+=(draft); fi
   if [[ "$RELEASE_PRERELEASE" == "true" ]]; then RELEASE_BLOCKED_BY+=(prerelease); fi
   if [[ "$RELEASE_GATE_STATUS" == "unverified" ]]; then

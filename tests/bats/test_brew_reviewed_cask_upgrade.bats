@@ -1382,6 +1382,78 @@ refute_plan_side_effects() {
   [[ "$stderr" == *"Exception covers: prerelease unverified"* ]]
 }
 
+write_broken_release_stub() {
+  mv "$TEST_BIN/gh" "$TEST_BIN/gh.real"
+  cat >"$TEST_BIN/gh" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$1" == api ]]; then
+  printf '{broken\n'
+  exit 0
+fi
+exec "$TEST_BIN/gh.real" "$@"
+STUB
+  chmod +x "$TEST_BIN/gh"
+}
+
+@test "plan records draft when published_at is null" {
+  export GH_STUB_PUBLISHED_MODE=null GH_STUB_DRAFT=true
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command
+  [ "$status" -eq 0 ]
+  plan_has '.cooldown.blocked_by == ["draft", "unverified"]'
+  plan_has '.release.draft == true and .release.prerelease == false'
+}
+
+@test "plan records prerelease when published_at is null" {
+  export GH_STUB_PUBLISHED_MODE=null GH_STUB_PRERELEASE=true
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command
+  [ "$status" -eq 0 ]
+  plan_has '.cooldown.blocked_by == ["prerelease", "unverified"]'
+  plan_has '.release.draft == false and .release.prerelease == true'
+}
+
+@test "plan keeps prerelease when the draft flag is invalid" {
+  export GH_STUB_DRAFT='"true"' GH_STUB_PRERELEASE=true
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command
+  [ "$status" -eq 0 ]
+  plan_has '.cooldown.blocked_by == ["prerelease", "unverified"]'
+  plan_has '.release.draft == null and .release.prerelease == true'
+}
+
+@test "plan keeps draft when the prerelease flag is invalid" {
+  export GH_STUB_DRAFT=true GH_STUB_PRERELEASE='"true"'
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command
+  [ "$status" -eq 0 ]
+  plan_has '.cooldown.blocked_by == ["draft", "unverified"]'
+  plan_has '.release.draft == true and .release.prerelease == null'
+}
+
+@test "plan ignores draft and prerelease from a release with another tag" {
+  export GH_STUB_RELEASE_TAG=v9.0.0 GH_STUB_DRAFT=true GH_STUB_PRERELEASE=true
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command
+  [ "$status" -eq 0 ]
+  plan_has '.cooldown.blocked_by == ["unverified"]'
+  plan_has '.release.draft == null and .release.prerelease == null'
+}
+
+@test "broken release JSON for an asset keeps the digest reason" {
+  write_broken_release_stub
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command
+  [ "$status" -eq 0 ]
+  plan_has '.cooldown.blocked_by == ["unverified"]'
+  plan_has '.release.unverified_reason
+    == "GitHub Release asset digest could not be evaluated"'
+}
+
+@test "broken release JSON for a tag archive keeps the metadata reason" {
+  export BREW_STUB_CANDIDATE_MODE=tagarchive
+  write_broken_release_stub
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command
+  [ "$status" -eq 0 ]
+  plan_has '.cooldown.blocked_by == ["unverified"]'
+  plan_has '.release.unverified_reason
+    == "GitHub Release metadata is malformed or does not match the download tag"'
+}
+
 @test "plan keeps fetched asset fields when the release stays unverified" {
   export GH_STUB_ASSET_UPDATED_AT=2999-01-01T00:00:00Z
   run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command
@@ -1848,6 +1920,19 @@ assert_inexact_plan_rejected() {
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"now blocked by unverified"* ]]
   [ "$(count_log '--dry-run')" -eq 0 ]
+}
+
+@test "apply stops before dry-run when a malformed release becomes a draft" {
+  export GH_STUB_PUBLISHED_MODE=null
+  make_plan --cooldown-exception "reviewed" codex -- smoke-command
+  jq -e '.cooldown.exception_covers == ["unverified"]' "$PLAN_PATH"
+
+  export GH_STUB_DRAFT=true
+  apply_plan --cooldown-exception "reviewed"
+  [ "$(count_log '--no-ask')" -eq 0 ]
+  [ "$(count_log '--dry-run')" -eq 0 ]
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"now blocked by draft, which the approved plan does not cover"* ]]
 }
 
 @test "apply does not pass terminal input to Homebrew or the smoke command" {
