@@ -399,27 +399,31 @@ def main() -> None:
         "tests/codex/verify_claude_update_policy.py "
         "if the addition is intentional"
     )
-    for entry in (
-        "Edit",
-        "Edit(*)",
-        "Edit(/tmp)",
-        "Edit(~/.ssh/known_hosts)",
-        "Edit(//tmp)",
-        "Edit(/tmp/)",
-        "Edit(~/tmp)",
-        " Edit(/tmp)",
-        "Edit(/tmp) ",
-        "Edit( /tmp)",
-    ):
-        data = copy.deepcopy(baseline)
-        data["permissions"]["allow"].append(entry)
-        mutations.append(
-            (
+    saved_edit_allowlist = verifier.ALLOWED_PERMISSION_ALLOW_EDIT
+    verifier.ALLOWED_PERMISSION_ALLOW_EDIT = ()
+    try:
+        for entry in (
+            "Edit",
+            "Edit(*)",
+            "Edit(/tmp)",
+            "Edit(~/.ssh/known_hosts)",
+            "Edit(//tmp)",
+            "Edit(/tmp/)",
+            "Edit(~/tmp)",
+            " Edit(/tmp)",
+            "Edit(/tmp) ",
+            "Edit( /tmp)",
+        ):
+            data = copy.deepcopy(baseline)
+            data["permissions"]["allow"].append(entry)
+            assert_fails_closed(
                 f"allow Edit rule not allowlisted: {entry}",
                 data,
                 edit_allow_message.format(entry=entry),
+                verifier,
             )
-        )
+    finally:
+        verifier.ALLOWED_PERMISSION_ALLOW_EDIT = saved_edit_allowlist
 
     data = copy.deepcopy(baseline)
     data["sandbox"].pop("filesystem")
@@ -583,15 +587,22 @@ def main() -> None:
         raise AssertionError(f"non-Edit allow rules rejected: {failures!r}")
 
     saved_edit_allowlist = verifier.ALLOWED_PERMISSION_ALLOW_EDIT
-    verifier.ALLOWED_PERMISSION_ALLOW_EDIT = saved_edit_allowlist + ("Edit(/tmp)",)
+    verifier.ALLOWED_PERMISSION_ALLOW_EDIT = ()
     try:
-        data = copy.deepcopy(baseline)
+        plain = copy.deepcopy(baseline)
+        plain["permissions"]["allow"] = [
+            entry
+            for entry in plain["permissions"]["allow"]
+            if not verifier._allow_edit_failures([entry])
+        ]
+        verifier.ALLOWED_PERMISSION_ALLOW_EDIT = ("Edit(/tmp)",)
+        data = copy.deepcopy(plain)
         data["permissions"]["allow"].append("Edit(/tmp)")
         failures = all_failures(data, verifier)
         if failures:
             raise AssertionError(f"allowlisted Edit rule rejected: {failures!r}")
         for entry in ("Edit(//tmp)", "Edit(/tmp/)", " Edit(/tmp)", "Edit(~/tmp)"):
-            variant = copy.deepcopy(baseline)
+            variant = copy.deepcopy(plain)
             variant["permissions"]["allow"].append(entry)
             assert_fails_closed(
                 f"Edit spelling stays unlisted: {entry}",
