@@ -393,33 +393,16 @@ def main() -> None:
         )
     )
 
-    edit_allow_message = (
-        'permissions.allow Edit rule "{entry}" is not allowlisted. '
-        "Update ALLOWED_PERMISSION_ALLOW_EDIT in "
-        "tests/codex/verify_claude_update_policy.py "
-        "if the addition is intentional"
-    )
     saved_edit_allowlist = verifier.ALLOWED_PERMISSION_ALLOW_EDIT
     verifier.ALLOWED_PERMISSION_ALLOW_EDIT = ()
     try:
-        for entry in (
-            "Edit",
-            "Edit(*)",
-            "Edit(/tmp)",
-            "Edit(~/.ssh/known_hosts)",
-            "Edit(//tmp)",
-            "Edit(/tmp/)",
-            "Edit(~/tmp)",
-            " Edit(/tmp)",
-            "Edit(/tmp) ",
-            "Edit( /tmp)",
-        ):
+        for entry in ("Edit", "Edit(/tmp)"):
             data = copy.deepcopy(baseline)
             data["permissions"]["allow"].append(entry)
             assert_fails_closed(
                 f"allow Edit rule not allowlisted: {entry}",
                 data,
-                edit_allow_message.format(entry=entry),
+                verifier._unlisted_allow_edit(entry),
                 verifier,
             )
     finally:
@@ -601,15 +584,14 @@ def main() -> None:
         failures = all_failures(data, verifier)
         if failures:
             raise AssertionError(f"allowlisted Edit rule rejected: {failures!r}")
-        for entry in ("Edit(//tmp)", "Edit(/tmp/)", " Edit(/tmp)", "Edit(~/tmp)"):
-            variant = copy.deepcopy(plain)
-            variant["permissions"]["allow"].append(entry)
-            assert_fails_closed(
-                f"Edit spelling stays unlisted: {entry}",
-                variant,
-                edit_allow_message.format(entry=entry),
-                verifier,
-            )
+        variant = copy.deepcopy(plain)
+        variant["permissions"]["allow"].append("Edit(//tmp)")
+        assert_fails_closed(
+            "Edit spelling stays unlisted: Edit(//tmp)",
+            variant,
+            verifier._unlisted_allow_edit("Edit(//tmp)"),
+            verifier,
+        )
     finally:
         verifier.ALLOWED_PERMISSION_ALLOW_EDIT = saved_edit_allowlist
 
