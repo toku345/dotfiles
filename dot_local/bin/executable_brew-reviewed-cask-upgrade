@@ -82,16 +82,18 @@ usage() {
 Usage:
   brew-reviewed-cask-upgrade [--cooldown-exception REASON] CASK [-- COMMAND [ARG...]]
   brew-reviewed-cask-upgrade plan [--cooldown-exception REASON] CASK [-- COMMAND [ARG...]]
+  brew-reviewed-cask-upgrade apply --plan PLAN_FILE --plan-sha256 HEX [--cooldown-exception REASON]
 
 plan runs the checks that need no approval and prints one JSON plan on stdout
 (diagnostics on stderr). It never runs brew update, upgrades, prompts, runs or
 probes a smoke command, or writes settings. Run brew update yourself first.
-  brew-reviewed-cask-upgrade apply --plan PLAN_FILE --plan-sha256 HEX [--cooldown-exception REASON]
 
 apply accepts only a ready plan whose SHA-256 matches HEX, run from the plan's
-working directory without a controlling terminal. It repeats every plan check,
-stops if any compared result differs, probes the approved smoke check, and then
-upgrades. --cooldown-exception is required exactly when the plan used one.
+working directory without a controlling terminal. It repeats every plan check
+and stops if any compared result differs. It probes a saved or automatic smoke
+check before upgrading; an explicit COMMAND runs only once, after the upgrade.
+--cooldown-exception is required exactly when it was passed to plan.
+
 The bare names "plan" and "apply" are reserved; use homebrew/cask/NAME for a
 Cask with one of those names.
 
