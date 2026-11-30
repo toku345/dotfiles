@@ -1495,6 +1495,18 @@ cask_collect_plan() {
   cask_write_plan ready "$cwd"
 }
 
+# Prints the physical working directory without losing trailing newlines,
+# which command substitution would otherwise strip.
+physical_cwd() {
+  local value
+  value="$(pwd -P && printf x)" || {
+    error "could not determine the working directory"
+    return 1
+  }
+  value="${value%x}"
+  printf '%s' "${value%$'\n'}"
+}
+
 cask_plan_main() {
   local cwd
 
@@ -1502,10 +1514,8 @@ cask_plan_main() {
   # Human-readable output goes to stderr; fd 3 receives only the plan.
   exec 3>&1 1>&2 </dev/null
   prepare_runtime || return $?
-  cwd="$(pwd -P)" || {
-    error "could not determine the working directory"
-    return 1
-  }
+  cwd="$(physical_cwd && printf x)" || return 1
+  cwd="${cwd%x}"
   cask_collect_plan "$cwd" || return $?
   PLAN_OUTPUT="$(cat "$PLAN_FILE")" || {
     error "could not read the encoded plan"
@@ -1616,12 +1626,11 @@ cask_apply_main() {
     error "apply accepts only a ready plan"
     return 1
   fi
-  cwd="$(pwd -P)" || {
-    error "could not determine the working directory"
-    return 1
-  }
-  plan_cwd="$("$JQ_BIN" -r .cwd "$approved")" || return 1
-  if [[ "$cwd" != "$plan_cwd" ]]; then
+  cwd="$(physical_cwd && printf x)" || return 1
+  cwd="${cwd%x}"
+  # Compare inside jq so that trailing newlines in either path survive.
+  if ! "$JQ_BIN" -e --arg cwd "$cwd" '.cwd == $cwd' "$approved" >/dev/null; then
+    plan_cwd="$("$JQ_BIN" -r .cwd "$approved")" || plan_cwd="unknown"
     error "apply must run in the plan's working directory: $plan_cwd"
     return 1
   fi

@@ -1533,6 +1533,26 @@ expect_drift() {
   [ ! -s "$BREW_STUB_LOG" ]
 }
 
+@test "plan and apply keep a trailing newline in the working directory" {
+  local plain="$BATS_TEST_TMPDIR/work" newline="$BATS_TEST_TMPDIR/work"$'\n'
+  mkdir -p "$plain" "$newline"
+  cd "$newline"
+  make_plan codex -- smoke-command
+  jq -e --arg cwd "$(cd "$newline" && pwd -P && printf x)" \
+    '.cwd + "\nx" == $cwd and (.cwd | endswith("\n"))' "$PLAN_PATH"
+
+  cd "$plain"
+  apply_plan
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"plan's working directory"* ]]
+  [ "$(count_log '--no-ask')" -eq 0 ]
+
+  cd "$newline"
+  reset_stub_state
+  apply_plan
+  [ "$status" -eq 0 ]
+}
+
 @test "apply requires the plan's working directory and exception choice" {
   make_plan codex -- smoke-command
   cd "$BATS_TEST_TMPDIR"
