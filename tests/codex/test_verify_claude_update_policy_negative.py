@@ -393,6 +393,32 @@ def main() -> None:
         )
     )
 
+    edit_allow_message = (
+        'permissions.allow Edit rule "{entry}" is not allowlisted. '
+        "Update ALLOWED_PERMISSION_ALLOW_EDIT in "
+        "tests/codex/verify_claude_update_policy.py "
+        "if the addition is intentional"
+    )
+    for entry in (
+        "Edit(/tmp)",
+        "Edit(~/.ssh/known_hosts)",
+        "Edit(//tmp)",
+        "Edit(/tmp/)",
+        "Edit(~/tmp)",
+        " Edit(/tmp)",
+        "Edit(/tmp) ",
+        "Edit( /tmp)",
+    ):
+        data = copy.deepcopy(baseline)
+        data["permissions"]["allow"].append(entry)
+        mutations.append(
+            (
+                f"allow Edit rule not allowlisted: {entry}",
+                data,
+                edit_allow_message.format(entry=entry),
+            )
+        )
+
     data = copy.deepcopy(baseline)
     data["sandbox"].pop("filesystem")
     mutations.append(
@@ -539,12 +565,40 @@ def main() -> None:
     # people toward the dead NotebookEdit(path) form the check above rejects.
     # A "//"-anchored absolute path is the other legal form the real settings
     # do not use, so it is asserted here to keep the "//" prefix from drifting.
-    for entry in ("Write", "Read(//etc/hosts)"):
+    for entry in ("Write", "Read(//etc/hosts)", "Edit(//etc/hosts)"):
         data = copy.deepcopy(baseline)
         data["permissions"]["deny"].append(entry)
         failures = all_failures(data, verifier)
         if failures:
             raise AssertionError(f"legal deny entry {entry!r} rejected: {failures!r}")
+
+    data = copy.deepcopy(baseline)
+    data["permissions"]["allow"].extend(
+        ["edit(/tmp)", "Read(//tmp)", "Write(/tmp)", "Bash(echo:*)"]
+    )
+    failures = all_failures(data, verifier)
+    if failures:
+        raise AssertionError(f"non-Edit allow rules rejected: {failures!r}")
+
+    saved_edit_allowlist = verifier.ALLOWED_PERMISSION_ALLOW_EDIT
+    verifier.ALLOWED_PERMISSION_ALLOW_EDIT = ("Edit(/tmp)",)
+    try:
+        data = copy.deepcopy(baseline)
+        data["permissions"]["allow"].append("Edit(/tmp)")
+        failures = all_failures(data, verifier)
+        if failures:
+            raise AssertionError(f"allowlisted Edit rule rejected: {failures!r}")
+        for entry in ("Edit(//tmp)", "Edit(/tmp/)", " Edit(/tmp)", "Edit(~/tmp)"):
+            variant = copy.deepcopy(baseline)
+            variant["permissions"]["allow"].append(entry)
+            assert_fails_closed(
+                f"Edit spelling stays unlisted: {entry}",
+                variant,
+                edit_allow_message.format(entry=entry),
+                verifier,
+            )
+    finally:
+        verifier.ALLOWED_PERMISSION_ALLOW_EDIT = saved_edit_allowlist
 
     for name, data, expected in mutations:
         assert_fails_closed(name, data, expected, verifier)
