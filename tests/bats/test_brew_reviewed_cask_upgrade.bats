@@ -121,6 +121,10 @@ set -u
   printf '\n'
 } >>"$BREW_STUB_LOG"
 
+if [[ -n "${BREW_STUB_FD3_LOG:-}" ]] && { : >&3; } 2>/dev/null; then
+  printf 'open\n' >>"$BREW_STUB_FD3_LOG"
+fi
+
 command_name="${1:-}"
 shift || true
 printf '%s\t%s\t%s\t%s\n' \
@@ -1409,6 +1413,27 @@ refute_plan_side_effects() {
   [ -z "$output" ]
 }
 
+@test "plan does not leak its output descriptor to child processes" {
+  export BREW_STUB_FD3_LOG="$BATS_TEST_TMPDIR/fd3.log"
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command
+  [ "$status" -eq 0 ]
+  plan_has '.status == "ready"'
+  [ -s "$BREW_STUB_LOG" ]
+  [ ! -e "$BREW_STUB_FD3_LOG" ]
+}
+
+@test "plan and apply help succeed without invoking Homebrew" {
+  local subcommand option
+  for subcommand in plan apply; do
+    for option in -h --help; do
+      run brew-reviewed-cask-upgrade "$subcommand" "$option"
+      [ "$status" -eq 0 ]
+      [[ "$output" == *"apply accepts only a ready plan"* ]]
+    done
+  done
+  [ ! -s "$BREW_STUB_LOG" ]
+}
+
 @test "plan usage errors do not invoke Homebrew" {
   run brew-reviewed-cask-upgrade plan
   [ "$status" -eq 2 ]
@@ -1490,6 +1515,15 @@ expect_drift() {
   [[ "$stderr" == *"Overall: completed"* ]]
 }
 
+@test "apply verifies the plan hash when TMPDIR contains a backslash" {
+  export TMPDIR="$BATS_TEST_TMPDIR/back\\slash"
+  mkdir -p "$TMPDIR"
+  make_plan codex -- smoke-command
+  apply_plan
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Overall: completed"* ]]
+}
+
 @test "apply refuses a controlling terminal before reading the plan" {
   run --separate-stderr "$BASH5_BIN" -c '
     source "$SOURCE"
@@ -1529,7 +1563,10 @@ expect_drift() {
   [[ "$stderr" == *"SHA-256 does not match"* ]]
 
   for filter in '.schema_version = 2' '.kind = "formula"' \
-    '.input.command = ["smoke-command", "a\u0000b"]' '.input.no_check = true'; do
+    '.input.command = ["smoke-command", "a\u0000b"]' '.input.no_check = true' \
+    '.cooldown.exception_covers = ["anything"]' \
+    '.cooldown.exception_covers = ["draft age"]' \
+    '.cooldown.exception_covers = "age"'; do
     variant="$BATS_TEST_TMPDIR/variant.json"
     jq -c "$filter" "$BATS_TEST_TMPDIR/good.json" >"$variant"
     run --separate-stderr cask-apply --plan "$variant" --plan-sha256 "$(file_sha "$variant")"

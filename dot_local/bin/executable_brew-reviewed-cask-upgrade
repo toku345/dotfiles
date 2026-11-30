@@ -1465,9 +1465,13 @@ cask_collect_plan() {
 
   cask_evaluate_cooldown "$CASK_CANDIDATE_FILE" || return $?
   if (( APPLY_MODE )) && (( ${#RELEASE_BLOCKED_BY[@]} )); then
-    local kind uncovered=()
+    local kind cover covered uncovered=()
     for kind in "${RELEASE_BLOCKED_BY[@]}"; do
-      if [[ " ${APPROVED_COVERS[*]} " != *" $kind "* ]]; then uncovered+=("$kind"); fi
+      covered=0
+      for cover in "${APPROVED_COVERS[@]}"; do
+        if [[ "$cover" == "$kind" ]]; then covered=1; fi
+      done
+      if (( ! covered )); then uncovered+=("$kind"); fi
     done
     if (( ${#uncovered[@]} )); then
       print_cask_review "$CASK_CANONICAL" "$CASK_CANDIDATE_FILE" 0 "" || return $?
@@ -1512,13 +1516,18 @@ physical_cwd() {
 cask_plan_main() {
   local cwd
 
+  case "${1:-}" in
+    -h|--help) usage; return $? ;;
+  esac
   cask_parse_target_args "$@" || return $?
   # Human-readable output goes to stderr; fd 3 receives only the plan.
   exec 3>&1 1>&2 </dev/null
   prepare_runtime || return $?
   cwd="$(physical_cwd && printf x)" || return 1
   cwd="${cwd%x}"
-  cask_collect_plan "$cwd" || return $?
+  # Children must not inherit the caller's stdout: a lingering child would
+  # keep a pipeline reading the plan from finishing.
+  cask_collect_plan "$cwd" 3>&- || return $?
   PLAN_OUTPUT="$(cat "$PLAN_FILE")" || {
     error "could not read the encoded plan"
     return 1
@@ -1526,17 +1535,24 @@ cask_plan_main() {
   printf 'Plan status: %s\n' "$("$JQ_BIN" -r .status <<<"$PLAN_OUTPUT")" || return 1
 }
 
+# Hash stdin, not a path: GNU sha256sum escapes unusual file names by
+# prefixing the digest with a backslash.
 sha256_file() {
   local file="$1" tool output
   if tool="$(type -P sha256sum)" && [[ -n "$tool" ]]; then
-    output="$("$tool" -- "$file")" || return 1
+    output="$("$tool" <"$file")" || return 1
   elif tool="$(type -P shasum)" && [[ -n "$tool" ]]; then
-    output="$("$tool" -a 256 -- "$file")" || return 1
+    output="$("$tool" -a 256 <"$file")" || return 1
   else
     error "neither sha256sum nor shasum is available"
     return 1
   fi
-  printf '%s\n' "${output%% *}"
+  output="${output%% *}"
+  if [[ ! "$output" =~ ^[0-9a-f]{64}$ ]]; then
+    error "could not compute a SHA-256 digest"
+    return 1
+  fi
+  printf '%s\n' "$output"
 }
 
 # Fields that change with time or only describe a diagnosis are left out;
@@ -1563,6 +1579,9 @@ cask_apply_main() {
   local approved actual cwd plan_cwd plan_exception origin approved_view current_view
   local -a smoke_command=()
 
+  case "${1:-}" in
+    -h|--help) usage; return $? ;;
+  esac
   while (( $# )); do
     case "$1" in
       --plan|--plan-sha256|--cooldown-exception)
@@ -1614,6 +1633,9 @@ cask_apply_main() {
       length == 1 and (.[0] | type == "object"
         and .schema_version == 1 and .kind == "cask"
         and (.cwd | text)
+        and ((.cooldown.exception_covers // []) | type == "array"
+          and all(.[]; . == "draft" or . == "prerelease" or . == "age"
+            or . == "unverified"))
         and (.input | type == "object"
           and (.target | text and length > 0)
           and .no_check == false
