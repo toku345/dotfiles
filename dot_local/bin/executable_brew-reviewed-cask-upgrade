@@ -1532,6 +1532,10 @@ sha256_file() {
 readonly PLAN_MATCH_VIEW='del(.status, .cooldown.eligible_at, .cooldown.blocked_by,
   .cooldown.exception_covers, .release.unverified_reason)'
 
+plan_match_view() {
+  "$JQ_BIN" -S -c "$PLAN_MATCH_VIEW" "$1"
+}
+
 report_plan_difference() {
   local approved="$1" current="$2" keys
   keys="$("$JQ_BIN" -rn --slurpfile a "$approved" --slurpfile b "$current" "
@@ -1544,7 +1548,7 @@ report_plan_difference() {
 
 cask_apply_main() {
   local plan_path="" plan_sha="" reason="" exception_given=0 seen=""
-  local approved actual cwd plan_cwd plan_exception origin
+  local approved actual cwd plan_cwd plan_exception origin approved_view current_view
   local -a smoke_command=()
 
   while (( $# )); do
@@ -1653,8 +1657,16 @@ cask_apply_main() {
     error "state changed since the approved plan (now $("$JQ_BIN" -r .status "$PLAN_FILE")); rerun plan"
     return 1
   fi
-  if [[ "$("$JQ_BIN" -S -c "$PLAN_MATCH_VIEW" "$approved")" \
-    != "$("$JQ_BIN" -S -c "$PLAN_MATCH_VIEW" "$PLAN_FILE")" ]]; then
+  # Normalize each side separately: a failed jq must never compare as equal.
+  if ! approved_view="$(plan_match_view "$approved")" || [[ -z "$approved_view" ]]; then
+    error "could not normalize the approved plan"
+    return 1
+  fi
+  if ! current_view="$(plan_match_view "$PLAN_FILE")" || [[ -z "$current_view" ]]; then
+    error "could not normalize the current plan"
+    return 1
+  fi
+  if [[ "$approved_view" != "$current_view" ]]; then
     report_plan_difference "$approved" "$PLAN_FILE"
     return 1
   fi

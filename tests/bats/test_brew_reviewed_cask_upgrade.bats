@@ -1582,6 +1582,33 @@ expect_drift() {
   [ "$status" -eq 0 ]
 }
 
+@test "apply stops when normalizing either plan fails, including both at once" {
+  local side
+  make_plan codex -- smoke-command
+  # "both" is the regression case: two empty results once compared as equal.
+  for side in approved current both; do
+    reset_stub_state
+    FAIL_SIDE="$side" run --separate-stderr "$BASH5_BIN" -c '
+      source "$SOURCE"
+      br_has_controlling_terminal() { return 1; }
+      plan_match_view() {
+        case "$FAIL_SIDE" in
+          both) return 1 ;;
+          approved) [[ $1 != */approved-plan.json ]] || return 1 ;;
+          current) [[ $1 == */approved-plan.json ]] || return 1 ;;
+        esac
+        "$JQ_BIN" -S -c "$PLAN_MATCH_VIEW" "$1"
+      }
+      main apply --plan "$1" --plan-sha256 "$2"
+    ' _ "$PLAN_PATH" "$PLAN_SHA"
+
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"could not normalize the"* ]]
+    [ "$(count_log '--no-ask')" -eq 0 ]
+    [ ! -e "$SMOKE_STUB_LOG" ]
+  done
+}
+
 @test "apply stops when the package no longer needs the approved update" {
   make_plan codex -- smoke-command
   BREW_STUB_CURRENT=true BREW_STUB_OUTDATED_MODE=current apply_plan
