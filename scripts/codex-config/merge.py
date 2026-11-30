@@ -63,6 +63,9 @@ def parent(table: MutableMapping, path: tuple[str, ...], make_table) -> MutableM
     return table
 
 
+_INSTALLER_OPEN = re.compile(r"\s*# >>> (.+) >>>\s*")
+
+
 def marker_blocks(text: str) -> list[str]:
     """Protect complete installer-owned blocks, not just their marker lines."""
     lines = text.splitlines(keepends=True)
@@ -70,7 +73,7 @@ def marker_blocks(text: str) -> list[str]:
     start = None
     name = None
     for i, line in enumerate(lines):
-        opening = re.fullmatch(r"\s*# >>> (.+) >>>\s*", line)
+        opening = _INSTALLER_OPEN.fullmatch(line)
         closing = re.fullmatch(r"\s*# <<< (.+) <<<\s*", line)
         if opening:
             if start is not None:
@@ -86,6 +89,41 @@ def marker_blocks(text: str) -> list[str]:
     return blocks
 
 
+def _detach_installer_suffix(table: Any) -> list[tuple[Any, Any]] | None:
+    """Remove the table body from its last installer opener and return that tail.
+
+    The caller appends the tail after the new key. tomlkit would otherwise
+    write the key after an earlier opener, inside the protected block.
+    """
+    import tomlkit.items
+
+    if not isinstance(table, tomlkit.items.Table):
+        return None
+    body = table.value.body
+    start = len(body)
+    while start and body[start - 1][0] is None:
+        start -= 1
+    openers = [
+        i for i in range(start, len(body))
+        if isinstance(body[i][1], tomlkit.items.Comment)
+        and _INSTALLER_OPEN.fullmatch(body[i][1].as_string())
+    ]
+    if not openers:
+        return None
+    start = openers[-1]
+    suffix = body[start:]
+    del body[start:]
+    return suffix
+
+
+def _assign(table: MutableMapping, key: str, value: Any) -> None:
+    suffix = _detach_installer_suffix(table) if key not in table else None
+    table[key] = value
+    if suffix is not None:
+        for _, item in suffix:
+            table.value.append(None, item)
+
+
 def set_value(document: MutableMapping, path: tuple[str, ...], value: Any) -> None:
     import tomlkit
 
@@ -97,12 +135,14 @@ def set_value(document: MutableMapping, path: tuple[str, ...], value: Any) -> No
             if isinstance(target, tomlkit.items.Table) and target.is_super_table():
                 target.add(tomlkit.key(list(path[index:])), copy.deepcopy(value))
                 return
-            target[key] = (
+            _assign(
+                target,
+                key,
                 tomlkit.inline_table() if isinstance(target, tomlkit.items.InlineTable)
-                else tomlkit.table()
+                else tomlkit.table(),
             )
         target = target[key]
-    target[path[-1]] = copy.deepcopy(value)
+    _assign(target, path[-1], copy.deepcopy(value))
 
 
 def root_values_prefix(document: MutableMapping, policy: dict) -> str:
