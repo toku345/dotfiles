@@ -188,6 +188,7 @@ ALLOWED_SANDBOX_ALLOW_WRITE = (
     "/tmp",
     "~/.ssh/known_hosts",
 )
+ALLOWED_PERMISSION_ALLOW_EDIT = ()
 
 
 def _names_codex_plugin_repo(value: object) -> bool:
@@ -241,6 +242,27 @@ def _unlisted_allow_write(entry: str) -> str:
         "Update ALLOWED_SANDBOX_ALLOW_WRITE in tests/codex/verify_claude_update_policy.py "
         "if the addition is intentional"
     )
+
+
+def _unlisted_allow_edit(entry: str) -> str:
+    return (
+        f'permissions.allow Edit rule "{entry}" is not allowlisted. '
+        "Update ALLOWED_PERMISSION_ALLOW_EDIT in tests/codex/verify_claude_update_policy.py "
+        "if the addition is intentional"
+    )
+
+
+def _allow_edit_failures(allow: list[object]) -> list[str]:
+    allowed = set(ALLOWED_PERMISSION_ALLOW_EDIT)
+    failures: list[str] = []
+    for entry in allow:
+        if not isinstance(entry, str) or entry in allowed:
+            continue
+        stripped = entry.strip()
+        match = _TOOL_RULE.match(stripped)
+        if stripped == "Edit" or (match is not None and match.group("tool") == "Edit"):
+            failures.append(_unlisted_allow_edit(entry))
+    return failures
 
 
 def _allow_write_failures(sandbox: object) -> list[str]:
@@ -331,6 +353,7 @@ def validate_permission_gates(data: object) -> list[str]:
     if not isinstance(allow, list):
         failures.append("permissions.allow must be an array")
     else:
+        failures.extend(_allow_edit_failures(allow))
         for entry in FORBIDDEN_ALLOW_ENTRIES:
             if entry in allow:
                 failures.append(f'permissions.allow must not contain "{entry}"')
