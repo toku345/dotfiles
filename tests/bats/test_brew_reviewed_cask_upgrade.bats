@@ -1362,6 +1362,22 @@ refute_plan_side_effects() {
   [[ "$stderr" == *"Cooldown: eligible (exception not needed)"* ]]
 }
 
+@test "plan records draft and prerelease alongside an unverified release" {
+  export GH_STUB_ASSET_UPDATED_AT=2999-01-01T00:00:00Z GH_STUB_DRAFT=true
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command
+  [ "$status" -eq 0 ]
+  plan_has '.status == "needs_exception"
+    and .cooldown.blocked_by == ["draft", "unverified"]'
+
+  export GH_STUB_DRAFT=false GH_STUB_PRERELEASE=true
+  run --separate-stderr brew-reviewed-cask-upgrade plan \
+    --cooldown-exception "reviewed" codex -- smoke-command
+  [ "$status" -eq 0 ]
+  plan_has '.status == "ready"
+    and .cooldown.exception_covers == ["prerelease", "unverified"]'
+  [[ "$stderr" == *"Exception covers: prerelease unverified"* ]]
+}
+
 @test "plan keeps fetched asset fields when the release stays unverified" {
   export GH_STUB_ASSET_UPDATED_AT=2999-01-01T00:00:00Z
   run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command

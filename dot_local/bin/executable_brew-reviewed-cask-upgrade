@@ -980,12 +980,14 @@ cask_evaluate_cooldown() {
   fi
 
   # Collect every applicable kind; the displayed reason stays first-match.
+  # Draft and prerelease flags count whenever the Release record was read,
+  # even if asset or freshness verification failed afterwards.
+  if [[ "$RELEASE_DRAFT" == "true" ]]; then RELEASE_BLOCKED_BY+=(draft); fi
+  if [[ "$RELEASE_PRERELEASE" == "true" ]]; then RELEASE_BLOCKED_BY+=(prerelease); fi
   if [[ "$RELEASE_GATE_STATUS" == "unverified" ]]; then
-    RELEASE_BLOCKED_BY=(unverified)
-  else
-    if [[ "$RELEASE_DRAFT" == "true" ]]; then RELEASE_BLOCKED_BY+=(draft); fi
-    if [[ "$RELEASE_PRERELEASE" == "true" ]]; then RELEASE_BLOCKED_BY+=(prerelease); fi
-    if (( RELEASE_AGE_SECONDS < COOLDOWN_SECONDS )); then RELEASE_BLOCKED_BY+=(age); fi
+    RELEASE_BLOCKED_BY+=(unverified)
+  elif (( RELEASE_AGE_SECONDS < COOLDOWN_SECONDS )); then
+    RELEASE_BLOCKED_BY+=(age)
   fi
 }
 
