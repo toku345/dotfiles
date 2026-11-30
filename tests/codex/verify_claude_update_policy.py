@@ -258,8 +258,9 @@ def _allow_edit_failures(allow: list[object]) -> list[str]:
     for entry in allow:
         if not isinstance(entry, str) or entry in allowed:
             continue
-        match = _TOOL_RULE.match(entry.strip())
-        if match is not None and match.group("tool") == "Edit":
+        stripped = entry.strip()
+        match = _TOOL_RULE.match(stripped)
+        if stripped == "Edit" or (match is not None and match.group("tool") == "Edit"):
             failures.append(_unlisted_allow_edit(entry))
     return failures
 

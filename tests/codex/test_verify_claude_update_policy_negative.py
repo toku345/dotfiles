@@ -400,6 +400,8 @@ def main() -> None:
         "if the addition is intentional"
     )
     for entry in (
+        "Edit",
+        "Edit(*)",
         "Edit(/tmp)",
         "Edit(~/.ssh/known_hosts)",
         "Edit(//tmp)",
@@ -581,7 +583,7 @@ def main() -> None:
         raise AssertionError(f"non-Edit allow rules rejected: {failures!r}")
 
     saved_edit_allowlist = verifier.ALLOWED_PERMISSION_ALLOW_EDIT
-    verifier.ALLOWED_PERMISSION_ALLOW_EDIT = ("Edit(/tmp)",)
+    verifier.ALLOWED_PERMISSION_ALLOW_EDIT = saved_edit_allowlist + ("Edit(/tmp)",)
     try:
         data = copy.deepcopy(baseline)
         data["permissions"]["allow"].append("Edit(/tmp)")
