@@ -1320,8 +1320,18 @@ prepare_runtime() {
   install_lifecycle_traps
 }
 
+# Prints the arguments as a JSON array. jq replaces invalid UTF-8 with U+FFFD,
+# which would make different values compare equal, so the array is printed
+# only when it decodes back to exactly the same bytes.
 json_array() {
-  "$JQ_BIN" -cn '$ARGS.positional' --args -- "$@"
+  local json
+  json="$("$JQ_BIN" -cn '$ARGS.positional' --args -- "$@")" || return 1
+  if ! "$JQ_BIN" -j '.[] | ., "\u0000"' <<<"$json" \
+    | cmp -s - <(if (( $# )); then printf '%s\0' "$@"; fi); then
+    error "a value cannot be recorded exactly as JSON (is it valid UTF-8?)"
+    return 1
+  fi
+  printf '%s\n' "$json"
 }
 
 # Writes the plan for status $1 to PLAN_FILE. Each status carries only the
@@ -1331,6 +1341,7 @@ cask_write_plan() {
   local cwd="$2"
   local command_json=null check_json=null release_json=null cooldown_json=null
   local ready_json=null blocked_json covers_json eligible="" unverified=false option
+  local argv_json
   local -a candidates=()
 
   if (( ${#ARG_COMMAND[@]} )); then
@@ -1348,8 +1359,9 @@ cask_write_plan() {
       check_json="$("$JQ_BIN" -cn '{origin: "auto", candidates: [inputs]}' \
         < <(printf '%s\n' "${candidates[@]}"))" || return 1
     else
+      argv_json="$(json_array "${BR_PLAN_CHECK_ARGV[@]}")" || return 1
       check_json="$("$JQ_BIN" -cn --arg origin "$BR_PLAN_CHECK_ORIGIN" \
-        --argjson argv "$(json_array "${BR_PLAN_CHECK_ARGV[@]}")" \
+        --argjson argv "$argv_json" \
         '{origin: $origin, argv: $argv}')" || return 1
     fi
   fi
@@ -1403,6 +1415,10 @@ cask_write_plan() {
                      installed_receipt: $installed_receipt[0],
                      candidate: $candidate[0]}}
       ')" || return 1
+    if ! "$JQ_BIN" -j .dry_run <<<"$ready_json" | cmp -s - "$TEMP_DIR/dry-run"; then
+      error "the dry-run output cannot be recorded exactly as JSON (is it valid UTF-8?)"
+      return 1
+    fi
   fi
 
   "$JQ_BIN" -S -c -n \
@@ -1527,6 +1543,7 @@ cask_plan_main() {
   prepare_runtime || return $?
   cwd="$(physical_cwd && printf x)" || return 1
   cwd="${cwd%x}"
+  json_array "$cwd" "$ARG_CASK" >/dev/null || return 1
   # Children must not inherit the caller's stdout: a lingering child would
   # keep a pipeline reading the plan from finishing.
   cask_collect_plan "$cwd" 3>&- || return $?
@@ -1654,6 +1671,7 @@ cask_apply_main() {
   fi
   cwd="$(physical_cwd && printf x)" || return 1
   cwd="${cwd%x}"
+  json_array "$cwd" >/dev/null || return 1
   # Compare inside jq so that trailing newlines in either path survive.
   if ! "$JQ_BIN" -e --arg cwd "$cwd" '.cwd == $cwd' "$approved" >/dev/null; then
     plan_cwd="$("$JQ_BIN" -r .cwd "$approved")" || plan_cwd="unknown"

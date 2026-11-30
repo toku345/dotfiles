@@ -1606,6 +1606,132 @@ expect_drift() {
   [ "$status" -eq 0 ]
 }
 
+# Some filesystems (APFS is expected to) reject names that are not valid UTF-8.
+make_invalid_utf8_dir() {
+  mkdir "$1" 2>/dev/null || skip "this filesystem rejects names that are not valid UTF-8"
+}
+
+write_path_check() {
+  printf '#!/bin/sh\nprintf "ran\\n" >>"$SMOKE_STUB_LOG"\n' >"$1/path-check"
+  chmod +x "$1/path-check"
+}
+
+assert_inexact_plan_rejected() {
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"$1 cannot be recorded exactly as JSON"* ]]
+  [[ "$stderr" != *"jq --help"* ]]
+}
+
+@test "plan rejects a working directory that JSON cannot record exactly" {
+  local dir="$BATS_TEST_TMPDIR/w"$'\xff'
+  make_invalid_utf8_dir "$dir"
+  cd "$dir"
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command
+
+  assert_inexact_plan_rejected "a value"
+  [ ! -s "$BREW_STUB_LOG" ]
+}
+
+@test "apply rejects an inexact working directory that decodes like the plan's" {
+  local invalid="$BATS_TEST_TMPDIR/w"$'\xff' replacement="$BATS_TEST_TMPDIR/w"$'\xef\xbf\xbd'
+  make_invalid_utf8_dir "$invalid"
+  mkdir "$replacement"
+  cd "$replacement"
+  make_plan codex -- smoke-command
+
+  cd "$invalid"
+  apply_plan
+  [ ! -s "$BREW_STUB_LOG" ]
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"a value cannot be recorded exactly as JSON"* ]]
+}
+
+@test "plan and apply accept a real replacement character in the working directory" {
+  local dir="$BATS_TEST_TMPDIR/w"$'\xef\xbf\xbd'
+  mkdir "$dir"
+  cd "$dir"
+  make_plan codex -- smoke-command
+  apply_plan
+  [ "$status" -eq 0 ]
+  [ "$(count_log '--no-ask')" -eq 1 ]
+}
+
+@test "plan rejects a target that JSON cannot record exactly" {
+  run --separate-stderr brew-reviewed-cask-upgrade plan $'codex\xff' -- smoke-command
+
+  assert_inexact_plan_rejected "a value"
+  [ ! -s "$BREW_STUB_LOG" ]
+}
+
+@test "plan rejects a command argument that JSON cannot record exactly" {
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- \
+    smoke-command $'a\xff'
+
+  assert_inexact_plan_rejected "a value"
+}
+
+@test "apply passes valid command arguments byte for byte" {
+  local -a args=('日本語' $'\xef\xbf\xbd' '' $'line\nbreak\n')
+  printf '#!/usr/bin/env bash\nprintf "%%s\\0" "$@" >"$SMOKE_STUB_LOG"\n' \
+    >"$TEST_BIN/record-args"
+  chmod +x "$TEST_BIN/record-args"
+  make_plan codex -- record-args "${args[@]}"
+  apply_plan
+
+  [ "$status" -eq 0 ]
+  printf '%s\0' "${args[@]}" >"$BATS_TEST_TMPDIR/expected-args"
+  cmp "$BATS_TEST_TMPDIR/expected-args" "$SMOKE_STUB_LOG"
+}
+
+@test "plan rejects a resolved command path that JSON cannot record exactly" {
+  local dir="$BATS_TEST_TMPDIR/p"$'\xff'
+  make_invalid_utf8_dir "$dir"
+  write_path_check "$dir"
+  export PATH="$PATH:$dir"
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- path-check
+
+  assert_inexact_plan_rejected "a value"
+}
+
+@test "apply rejects an inexact command path that decodes like the plan's" {
+  local invalid="$BATS_TEST_TMPDIR/p"$'\xff' replacement="$BATS_TEST_TMPDIR/p"$'\xef\xbf\xbd'
+  local base_path="$PATH"
+  make_invalid_utf8_dir "$invalid"
+  mkdir "$replacement"
+  write_path_check "$invalid"
+  write_path_check "$replacement"
+  export PATH="$base_path:$replacement"
+  make_plan codex -- path-check
+
+  export PATH="$base_path:$invalid"
+  apply_plan
+  [ "$(count_log '--no-ask')" -eq 0 ]
+  [ ! -e "$SMOKE_STUB_LOG" ]
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"a value cannot be recorded exactly as JSON"* ]]
+  [[ "$stderr" != *"jq --help"* ]]
+}
+
+@test "plan rejects dry-run output that JSON cannot record exactly" {
+  export BREW_STUB_DRY_RUN_EXTRA=$'\xff'
+  run --separate-stderr brew-reviewed-cask-upgrade plan codex -- smoke-command
+
+  assert_inexact_plan_rejected "the dry-run output"
+}
+
+@test "apply rejects inexact dry-run output that decodes like the plan's" {
+  export BREW_STUB_DRY_RUN_EXTRA=$'\xef\xbf\xbd'
+  make_plan codex -- smoke-command
+
+  export BREW_STUB_DRY_RUN_EXTRA=$'\xff'
+  apply_plan
+  [ "$(count_log '--no-ask')" -eq 0 ]
+  [ ! -e "$SMOKE_STUB_LOG" ]
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"the dry-run output cannot be recorded exactly as JSON"* ]]
+}
+
 @test "apply requires the plan's working directory and exception choice" {
   make_plan codex -- smoke-command
   cd "$BATS_TEST_TMPDIR"

@@ -205,6 +205,7 @@ brew-reviewed-cask-upgrade apply --plan "$plan_file" --plan-sha256 "$approved_sh
 - plan は、承認の要らない検査だけを行い、JSON を 1 つ stdout に出します。人向けの表示と診断は stderr に出ます。Cask を変更せず、端末の入力を求めず、smoke command を実行せず、設定ファイルにも書きません。
 - plan の `status` は `no_update` (更新がない)、`needs_check` (smoke command が決まらない。理由は `check.problem`)、`needs_exception` (cooldown を通らない。理由は `cooldown.blocked_by`)、`ready` のどれかで、どれも終了コード 0 です。検査の失敗 (digest と checksum の不一致を含む) は、JSON を出さずに 0 以外で止まります。
 - apply が受け付けるのは、SHA-256 が `--plan-sha256` と一致する `ready` の plan だけです。plan の検査結果は信用せず、同じ検査をすべてやり直して plan と突き合わせ、突き合わせる項目が 1 つでも違えば更新の前に止まります。cooldown の経過時間など、時間で変わる項目は突き合わせず、apply の時点で判定し直します。
+- 作業ディレクトリ、Cask の指定、smoke command のパスと引数、dry-run の出力のどれかに不正な UTF-8 があると、plan も apply も更新の前に止まります。JSON にすると値が変わり、正しく突き合わせられないためです。
 - apply は、plan と同じ作業ディレクトリで、制御端末のない環境 (エージェントの Bash など) から実行します。制御端末があれば止まります。端末から自分で更新するときは、サブコマンドを付けない呼び方を使います。apply は stdin を `/dev/null` につなぎ替えるので、入力を求める Cask (管理者のパスワードなど) は失敗します。
 - plan で `--cooldown-exception` を使ったときは、apply にも理由を渡します。使っていないときは渡せません。apply で新しく当てはまった阻害理由 (plan の `cooldown.exception_covers` にない種類) は、例外があっても止まります。理由の文面は plan に記録しません。
 - smoke command は plan で決めます。保存済みの check と自動検出の check は、apply が更新の前に試します。`-- COMMAND` で渡した check は更新の前には試さず、更新の後に一度だけ実行するので、失敗したときには Cask は更新済みです。自動検出した check は、apply で試して通った直後 (更新の前) に保存します。
