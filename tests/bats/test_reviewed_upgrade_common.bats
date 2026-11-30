@@ -178,7 +178,7 @@ common() {
     br_probe() { printf "%s\n" "$*" >>"$HOME/probes"; [[ $2 == version ]]; }
     br_apply_check auto "" "$HOME/tool" >/dev/null
     [[ ${BR_APPLY_CHECK_ARGV[*]} == "$HOME/tool version" && $BR_CHECK_AUTO == 1 ]]
-    [[ $(wc -l <"$HOME/probes") == 2 ]]
+    [[ $(wc -l <"$HOME/probes") -eq 2 ]]
     jq -e --arg tool "$HOME/tool" '\''.check == {origin: "auto", argv: [$tool, "version"]}'\'' "$BR_SETTINGS_FILE"
 
     : >"$HOME/probes"
@@ -212,7 +212,7 @@ common() {
       return 1
     }
     if br_apply_check auto "" "$HOME/tool"; then exit 9; fi
-    [[ $(wc -l <"$HOME/probes") == 1 && ! -e $BR_SETTINGS_FILE ]]
+    [[ $(wc -l <"$HOME/probes") -eq 1 && ! -e $BR_SETTINGS_FILE ]]
   '
   [ "$status" -eq 0 ]
   [[ "$output" == *"no longer belongs to the target"* ]]
