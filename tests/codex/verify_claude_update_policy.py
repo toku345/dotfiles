@@ -186,13 +186,13 @@ MARKETPLACE_KEYS = ("extraKnownMarketplaces", "additionalMarketplaces")
 
 
 def canonical_marketplace_repo(value: str) -> str | None:
-    text = value.strip().lower().split("#", 1)[0].split("?", 1)[0].rstrip("/")
+    lowered = value.strip().lower()
+    text = lowered.split("#", 1)[0].split("?", 1)[0].rstrip("/")
     if text.endswith(".git"):
         text = text[:-4].rstrip("/")
-    rest = text.split("://", 1)[1] if "://" in text else text
-    host, _, path = rest.partition("/")
-    if host == "raw.githubusercontent.com" and text.endswith("marketplace.json"):
-        parts = [part for part in path.split("/") if part][:2]
+    _, raw_host, raw_path = lowered.partition("raw.githubusercontent.com/")
+    if raw_host and text.endswith("marketplace.json"):
+        parts = [part for part in raw_path.split("/") if part][:2]
     else:
         parts = [part for part in text.replace(":", "/").split("/") if part][-2:]
     if len(parts) != 2:
