@@ -430,6 +430,18 @@ def main() -> None:
     )
 
     data = copy.deepcopy(baseline)
+    data["permissions"]["allow"].append(" Edit(//tmp)")
+    mutations.append(
+        (
+            "padded Edit spelling is not the allowlisted grant",
+            data,
+            'permissions.allow entry " Edit(//tmp)" is not an allowlisted write. '
+            "Update ALLOWED_WRITE_GRANTS in tests/codex/verify_claude_update_policy.py "
+            "if the addition is intentional",
+        )
+    )
+
+    data = copy.deepcopy(baseline)
     data["permissions"]["allow"].append("Edit(//tmp/)")
     mutations.append(
         (

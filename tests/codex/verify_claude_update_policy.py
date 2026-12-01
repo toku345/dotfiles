@@ -202,7 +202,20 @@ def canonical_marketplace_repo(value: str) -> str | None:
         or text.endswith(":" + CODEX_PLUGIN_REPO)
     ):
         return CODEX_PLUGIN_REPO
+    raw_repo = _raw_marketplace_repo(without_ref)
+    if raw_repo is not None:
+        return raw_repo
     return _repo_identity(text)
+
+
+def _raw_marketplace_repo(without_ref: str) -> str | None:
+    marker = "raw.githubusercontent.com/"
+    if marker not in without_ref or not without_ref.endswith("marketplace.json"):
+        return None
+    parts = [part for part in without_ref.split(marker, 1)[1].split("/") if part]
+    if len(parts) < 2:
+        return None
+    return f"{parts[0]}/{parts[1]}"
 
 
 def _repo_identity(text: str) -> str | None:
@@ -279,10 +292,9 @@ def grant_from_sandbox_path(path: str) -> WriteGrant:
 
 
 def grant_from_edit_allow(entry: str) -> WriteGrant | None:
-    stripped = entry.strip()
-    if stripped == "Edit":
+    if entry == "Edit":
         return WriteGrant(Anchor.ANY, "")
-    match = _TOOL_RULE.match(stripped)
+    match = _TOOL_RULE.match(entry)
     if match is None or match.group("tool") != "Edit":
         return None
     return _grant_from_edit_path(match.group("spec"))
@@ -364,7 +376,16 @@ def _edit_write_failures(allow: object) -> list[str]:
         if not isinstance(entry, str):
             continue
         grant = grant_from_edit_allow(entry)
-        if grant is not None and grant not in allowed:
+        if grant is None:
+            grant = grant_from_edit_allow(entry.strip())
+            if entry != entry.strip() and grant is not None:
+                failures.append(
+                    f'permissions.allow entry "{entry}" is not an allowlisted write. '
+                    "Update ALLOWED_WRITE_GRANTS in tests/codex/verify_claude_update_policy.py "
+                    "if the addition is intentional"
+                )
+            continue
+        if grant not in allowed:
             failures.append(_unlisted_write("permissions.allow", entry, grant))
     return failures
 
