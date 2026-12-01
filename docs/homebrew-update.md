@@ -39,7 +39,7 @@ gh auth status
 
 ### 更新範囲を確認して実行する
 
-パッケージ名を選んだものに置き換え、該当する種別だけ dry-run します。Formula の dry-run 前に、[実行可能な `gh` と認証の事前確認](#formula-の-dry-run-前に-gh-を確認する) を行います。更新・追加されるパッケージとバージョンを確認します。
+パッケージ名を選んだものに置き換え、該当する種別だけ dry-run します。Formula・Cask どちらの dry-run でも、実行前に [実行可能な `gh` と認証の事前確認](#dry-run-前に-gh-を確認する) を行います。更新・追加されるパッケージとバージョンを確認します。
 
 ```sh
 HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade --dry-run --formula ripgrep jq
@@ -59,15 +59,15 @@ HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade --cask --no-quit --skip-cask-deps ras
 
 更新後は適用されたバージョンを読み返します。Formula を更新した場合は [更新後のリンク検査](#更新後のリンク検査) を行います。途中で失敗した場合は、一部が更新済みの可能性があるため、バージョンと失敗理由を確認してから再実行を判断します。
 
-### Formula の dry-run 前に gh を確認する
+### dry-run 前に gh を確認する
 
-dry-run の前に、Homebrew が参照する PATH または prefix の `opt/gh/bin` / `bin` に実行可能な `gh` があり、その `gh` で `gh auth status --hostname github.com` が成功することを確認します。Homebrew は `gh` が見つからないと、Bottle 来歴検証の準備として dry-run 中にも導入する場合があります。確認できなければ dry-run を見合わせます。
+dry-run の前に、Homebrew が参照する PATH または prefix の `opt/gh/bin` / `bin` に実行可能な `gh` があり、その `gh` で `gh auth status --hostname github.com` が成功することを確認します。Bottle 来歴検証が有効なとき、Homebrew は Cask だけを指定しても `gh` を探し、見つからなければ dry-run 中にも導入する場合があります。実行可能な `gh` と認証を確認できなければ、どちらの dry-run も見合わせます。
 
 ### エージェントに Formula 更新を任せる
 
 Codex のリポジトリ内スキル [`homebrew-update`](../.agents/skills/homebrew-update/SKILL.md) を使い、「選んだ Formula の更新も任せたい」と頼めます。対象は公式 `homebrew/core` の Bottle による通常更新です。Cask、[影響の大きい Formula](#高権限cli)、サードパーティ tap、ソースビルドなどの個別確認対象は利用者が実行します。依存として追加・更新されるものにも同じ基準を適用します。
 
-1. 利用者が対象マシンで `brew update` を済ませたことを確認します。同じマシンの `brew config` で管理設定が有効なことを確認します。特に `HOMEBREW_NO_AUTO_UPDATE`、`HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK`、`HOMEBREW_VERIFY_ATTESTATIONS` が有効で、`HOMEBREW_NO_VERIFY_ATTESTATIONS` が無効であることを確かめます。[`gh` と認証の事前確認](#formula-の-dry-run-前に-gh-を確認する) も行い、確認できなければ利用者に案内します。
+1. 利用者が対象マシンで `brew update` を済ませたことを確認します。同じマシンの `brew config` で管理設定が有効なことを確認します。特に `HOMEBREW_NO_AUTO_UPDATE`、`HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK`、`HOMEBREW_VERIFY_ATTESTATIONS` が有効で、`HOMEBREW_NO_VERIFY_ATTESTATIONS` が無効であることを確かめます。[`gh` と認証の事前確認](#dry-run-前に-gh-を確認する) も行い、確認できなければ利用者に案内します。
 2. 上の Formula の例と同じオプションで、選ばれた名前を指定して dry-run します。終了コード、標準出力・標準エラーを確認します。失敗、`pkgconf` の再インストールなど予定外の変更、影響を判断できない警告があれば止めます。インストール済みの状態を控え、実行するマシンとコマンド、対象の旧版と候補版、追加・更新される依存を示します。依存も通常更新の対象に該当するか確認し、判定できない場合は見送ります。利用者の明示承認を待ちます。Homebrew の対話確認やツールの自動承認は、この承認を代替しません。
 3. 管理設定と認証の確認、dry-run、実行は同じ実行ユーザー、HOME・XDG 系の設定、PATH、sandbox 環境で行います。権限や実行環境が変わる場合は、その環境で確認からやり直します。更新直前に同じマシン、`brew` の実体、prefix、管理設定、`gh` の事前確認と dry-run をやり直します。版、操作、依存の範囲が変わった場合は新しい予定を示して承認を取り直します。予定が一致したら、同じコマンドから `--dry-run` だけを外して実行します。
 4. インストール状態を読み返し、対象と依存の版を確認します。Formula が1件でも追加・更新された場合は、途中で失敗・中断した場合も [更新後のリンク検査](#更新後のリンク検査) を行います。導入状態を読み返せない、または検査を完了できない場合は、該当する結果を未確認として報告します。失敗や中断の後は自動で再試行せずに止まります。
@@ -263,7 +263,7 @@ helperはchecksum、download URL、homepage、artifactとtarget、release asset 
 
 通常の一括更新に入れる前に、候補のメタデータを確認します。複数の Cask 名を指定するとまとめて取得できます。定義が候補版に対応することを確認し、`depends_on` の Formula・Cask と、それらがさらに必要とする依存までたどります。Formula は導入済みで `brew --prefix` 配下の `opt` から有効な keg にリンクされていること、Cask は導入済みであることを確認します。
 
-配布物の実際の展開方式と、展開に必要なツールやその依存も確認します。`depends_on` が空でも、たとえば `font-sarasa-gothic` の `.7z` を展開するために `p7zip` が必要になる場合があります。Cask の dry-run や `--skip-cask-deps` だけでは Formula の追加を判断できません。候補版の定義、展開方式、依存の充足を確認できないものは個別確認に回します。サービス操作やアンインストール時の処理は、候補版に加えて導入済みの定義も確認します。
+配布物の実際の展開方式と、展開に必要なツールやその依存も確認します。`depends_on` が空でも、たとえば `font-sarasa-gothic` の `.7z` を展開するために `p7zip` が必要になる場合があります。Cask の dry-run や `--skip-cask-deps` だけでは Formula の追加を判断できません。候補版の定義、展開方式、依存の充足を確認できないものは個別確認に回します。サービス操作やアンインストール時の処理は、候補版に加えて導入時に保存された定義も確認します。Caskroom の `<token>/.metadata/<version>/<timestamp>/Casks/<token>.json` または `.rb` を読みます。古い名前で導入されている場合はその名前のディレクトリを確認します。保存された定義と対象の導入版を特定できない場合は、個別確認に回します。
 
 ```sh
 brew info --cask --json=v2 raspberry-pi-imager |
