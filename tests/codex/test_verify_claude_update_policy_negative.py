@@ -281,6 +281,23 @@ def main() -> None:
     )
 
     data = copy.deepcopy(baseline)
+    data["extraKnownMarketplaces"] = {
+        "codex-cc": {
+            "source": {
+                "source": "url",
+                "url": "https://user@raw.githubusercontent.com/openai/codex-plugin-cc/main/.claude-plugin/marketplace.json",
+            }
+        }
+    }
+    mutations.append(
+        (
+            "Codex plugin raw marketplace url with userinfo registered",
+            data,
+            'extraKnownMarketplaces must not register "openai/codex-plugin-cc"',
+        )
+    )
+
+    data = copy.deepcopy(baseline)
     data["extraKnownMarketplaces"] = {"codex-cc": {"autoUpdate": False}}
     mutations.append(
         (
