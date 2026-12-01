@@ -8,10 +8,12 @@ while the durable runbook still claims those controls are enforced.
 
 from __future__ import annotations
 
+import enum
 import json
 import pathlib
 import re
 import sys
+from dataclasses import dataclass
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -181,31 +183,24 @@ CODEX_PLUGIN_REPO = "openai/codex-plugin-cc"
 # additionalMarketplaces is the v2.1.232 alias of extraKnownMarketplaces.
 # strictKnownMarketplaces / allowedMarketplaces allow or block sources and do not register one.
 MARKETPLACE_KEYS = ("extraKnownMarketplaces", "additionalMarketplaces")
-# Exact strings from private_dot_claude/settings.json sandbox.filesystem.allowWrite.
-# Claude Code accepts several spellings of one path, so new entries are reviewed here
-# instead of matched by normalization.
-ALLOWED_SANDBOX_ALLOW_WRITE = (
-    "/tmp",
-    "~/.ssh/known_hosts",
-)
-ALLOWED_PERMISSION_ALLOW_EDIT = ()
 
 
-def _names_codex_plugin_repo(value: object) -> bool:
-    if not isinstance(value, str):
-        return False
-    raw = value.strip().lower()
-    without_suffix = raw.split("#", 1)[0].split("?", 1)[0].rstrip("/")
-    if (
-        "raw.githubusercontent.com/openai/codex-plugin-cc/" in raw
-        and without_suffix.endswith("marketplace.json")
-    ):
-        return True
-    text = without_suffix
+def canonical_marketplace_repo(value: str) -> str | None:
+    lowered = value.strip().lower()
+    text = lowered.split("#", 1)[0].split("?", 1)[0].rstrip("/")
     if text.endswith(".git"):
         text = text[:-4].rstrip("/")
-    needle = CODEX_PLUGIN_REPO
-    return text == needle or text.endswith("/" + needle) or text.endswith(":" + needle)
+    _, raw_host, raw_path = lowered.partition("raw.githubusercontent.com/")
+    if raw_host and text.endswith("marketplace.json"):
+        parts = [part for part in raw_path.split("/") if part][:2]
+    else:
+        parts = [part for part in text.replace(":", "/").split("/") if part][-2:]
+    if len(parts) != 2:
+        return None
+    repo = f"{parts[0]}/{parts[1]}"
+    if repo == CODEX_PLUGIN_REPO:
+        return repo
+    return None
 
 
 def _marketplace_failures(key: str, marketplaces: object) -> list[str]:
@@ -231,41 +226,100 @@ def _marketplace_failures(key: str, marketplaces: object) -> list[str]:
             field_value = source.get(field)
             if not isinstance(field_value, str):
                 failures.append(f"{key}.{name}.source.{field} must be a string")
-            elif _names_codex_plugin_repo(field_value):
+            elif canonical_marketplace_repo(field_value) == CODEX_PLUGIN_REPO:
                 failures.append(f'{key} must not register "{CODEX_PLUGIN_REPO}"')
     return failures
 
 
-def _unlisted_allow_write(entry: str) -> str:
+class Anchor(enum.Enum):
+    ABSOLUTE = "absolute"
+    HOME = "home"
+    SETTINGS = "settings"
+    CWD = "cwd"
+    ANY = "any"
+
+
+@dataclass(frozen=True)
+class WriteGrant:
+    kind: str
+    anchor: Anchor
+    path: str
+
+
+ALLOWED_WRITE_GRANTS = (
+    WriteGrant("sandbox", Anchor.ABSOLUTE, "/tmp"),
+    WriteGrant("sandbox", Anchor.HOME, ".ssh/known_hosts"),
+)
+
+
+def grant_from_sandbox_path(path: str) -> WriteGrant:
+    if path.startswith("~/"):
+        return WriteGrant("sandbox", Anchor.HOME, path[2:])
+    if path.startswith("//"):
+        return WriteGrant("sandbox", Anchor.ABSOLUTE, path[1:])
+    if path.startswith("/"):
+        return WriteGrant("sandbox", Anchor.ABSOLUTE, path)
+    if path.startswith("./"):
+        return WriteGrant("sandbox", Anchor.SETTINGS, path[2:])
+    return WriteGrant("sandbox", Anchor.SETTINGS, path)
+
+
+def grant_from_edit_allow(entry: str) -> WriteGrant | None:
+    if entry == "Edit":
+        return WriteGrant("edit", Anchor.ANY, "")
+    match = _TOOL_RULE.match(entry)
+    if match is None or match.group("tool") != "Edit":
+        return None
+    return _grant_from_edit_path(match.group("spec"))
+
+
+def _grant_from_edit_path(path: str) -> WriteGrant:
+    if path.startswith("//"):
+        return WriteGrant("edit", Anchor.ABSOLUTE, path[1:])
+    if path.startswith("~/"):
+        return WriteGrant("edit", Anchor.HOME, path[2:])
+    if path.startswith("/"):
+        return WriteGrant("edit", Anchor.SETTINGS, path[1:])
+    if path.startswith("./"):
+        return WriteGrant("edit", Anchor.CWD, path[2:])
+    return WriteGrant("edit", Anchor.CWD, path)
+
+
+def grant_from_additional_directory(path: str) -> WriteGrant:
+    if path.startswith("~/"):
+        return WriteGrant("directory", Anchor.HOME, path[2:])
+    if path.startswith("./"):
+        return WriteGrant("directory", Anchor.CWD, path[2:])
+    if path.startswith("/"):
+        return WriteGrant("directory", Anchor.ABSOLUTE, path)
+    return WriteGrant("directory", Anchor.CWD, path)
+
+
+def _unlisted_write(where: str, entry: str, grant: WriteGrant) -> str:
+    if grant.anchor is Anchor.ANY:
+        granted = "any write"
+    else:
+        granted = f'{grant.anchor.value} write "{grant.path}"'
     return (
-        f'sandbox.filesystem.allowWrite entry "{entry}" is not allowlisted. '
-        "Update ALLOWED_SANDBOX_ALLOW_WRITE in tests/codex/verify_claude_update_policy.py "
+        f'{where} entry "{entry}" grants {granted}, which is not allowlisted. '
+        "Update ALLOWED_WRITE_GRANTS in tests/codex/verify_claude_update_policy.py "
         "if the addition is intentional"
     )
 
 
-def _unlisted_allow_edit(entry: str) -> str:
-    return (
-        f'permissions.allow Edit rule "{entry}" is not allowlisted. '
-        "Update ALLOWED_PERMISSION_ALLOW_EDIT in tests/codex/verify_claude_update_policy.py "
-        "if the addition is intentional"
-    )
-
-
-def _allow_edit_failures(allow: list[object]) -> list[str]:
-    allowed = set(ALLOWED_PERMISSION_ALLOW_EDIT)
+def write_grant_failures(data: object) -> list[str]:
+    if not isinstance(data, dict):
+        return []
     failures: list[str] = []
-    for entry in allow:
-        if not isinstance(entry, str) or entry in allowed:
-            continue
-        stripped = entry.strip()
-        match = _TOOL_RULE.match(stripped)
-        if stripped == "Edit" or (match is not None and match.group("tool") == "Edit"):
-            failures.append(_unlisted_allow_edit(entry))
+    failures.extend(_sandbox_write_failures(data.get("sandbox")))
+    permissions = data.get("permissions")
+    if isinstance(permissions, dict):
+        failures.extend(_edit_write_failures(permissions.get("allow")))
+        failures.extend(_additional_directory_failures(permissions))
     return failures
 
 
-def _allow_write_failures(sandbox: object) -> list[str]:
+def _sandbox_write_failures(sandbox: object) -> list[str]:
     if not isinstance(sandbox, dict):
         return []
     filesystem = sandbox.get("filesystem")
@@ -274,14 +328,47 @@ def _allow_write_failures(sandbox: object) -> list[str]:
     allow_write = filesystem.get("allowWrite")
     if not isinstance(allow_write, list):
         return ["sandbox.filesystem.allowWrite must be an array"]
-    allowed = set(ALLOWED_SANDBOX_ALLOW_WRITE)
+    allowed = set(ALLOWED_WRITE_GRANTS)
     failures: list[str] = []
     for entry in allow_write:
         if not isinstance(entry, str):
             failures.append("sandbox.filesystem.allowWrite entries must be strings")
             continue
-        if entry not in allowed:
-            failures.append(_unlisted_allow_write(entry))
+        grant = grant_from_sandbox_path(entry)
+        if grant not in allowed:
+            failures.append(_unlisted_write("sandbox.filesystem.allowWrite", entry, grant))
+    return failures
+
+
+def _edit_write_failures(allow: object) -> list[str]:
+    if not isinstance(allow, list):
+        return []
+    allowed = set(ALLOWED_WRITE_GRANTS)
+    failures: list[str] = []
+    for entry in allow:
+        if not isinstance(entry, str):
+            continue
+        grant = grant_from_edit_allow(entry.strip())
+        if grant is not None and grant not in allowed:
+            failures.append(_unlisted_write("permissions.allow", entry, grant))
+    return failures
+
+
+def _additional_directory_failures(permissions: dict[str, object]) -> list[str]:
+    if "additionalDirectories" not in permissions:
+        return []
+    entries = permissions.get("additionalDirectories")
+    if not isinstance(entries, list):
+        return ["permissions.additionalDirectories must be an array"]
+    allowed = set(ALLOWED_WRITE_GRANTS)
+    failures: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, str):
+            failures.append("permissions.additionalDirectories entries must be strings")
+            continue
+        grant = grant_from_additional_directory(entry)
+        if grant not in allowed:
+            failures.append(_unlisted_write("permissions.additionalDirectories", entry, grant))
     return failures
 
 
@@ -316,7 +403,7 @@ def validate_update_policy(data: object) -> list[str]:
     ):
         failures.append("enabledPlugins must not contain Codex plugins")
 
-    failures.extend(_allow_write_failures(data.get("sandbox")))
+    failures.extend(write_grant_failures(data))
 
     return failures
 
@@ -353,7 +440,6 @@ def validate_permission_gates(data: object) -> list[str]:
     if not isinstance(allow, list):
         failures.append("permissions.allow must be an array")
     else:
-        failures.extend(_allow_edit_failures(allow))
         for entry in FORBIDDEN_ALLOW_ENTRIES:
             if entry in allow:
                 failures.append(f'permissions.allow must not contain "{entry}"')
