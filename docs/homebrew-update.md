@@ -263,7 +263,13 @@ helperはchecksum、download URL、homepage、artifactとtarget、release asset 
 
 通常の一括更新に入れる前に、候補のメタデータを確認します。複数の Cask 名を指定するとまとめて取得できます。定義が候補版に対応することを確認し、`depends_on` の Formula・Cask と、それらがさらに必要とする依存までたどります。Formula は導入済みで `brew --prefix` 配下の `opt` から有効な keg にリンクされていること、Cask は導入済みであることを確認します。
 
-配布物の実際の展開方式と、展開に必要なツールやその依存も確認します。`depends_on` が空でも、たとえば `font-sarasa-gothic` の `.7z` を展開するために `p7zip` が必要になる場合があります。Cask の dry-run や `--skip-cask-deps` だけでは Formula の追加を判断できません。候補版の定義、展開方式、依存の充足を確認できないものは個別確認に回します。サービス操作やアンインストール時の処理は、候補版に加えて導入時に保存された定義も確認します。Caskroom の `<token>/.metadata/<version>/<timestamp>/Casks/<token>.json` または `.rb` を読みます。古い名前で導入されている場合はその名前のディレクトリを確認します。保存された定義と対象の導入版を特定できない場合は、個別確認に回します。
+配布物の実際の展開方式と、展開に必要なツールやその依存も確認します。`depends_on` が空でも、たとえば `font-sarasa-gothic` の `.7z` を展開するために `p7zip` が必要になる場合があります。Cask の dry-run や `--skip-cask-deps` だけでは Formula の追加を判断できません。候補版の定義、展開方式、依存の充足を確認できないものは個別確認に回します。
+
+サービス操作やアンインストール時の処理は、候補版に加えて、Caskroom に保存された導入版の定義でも確認します。保存先は `<token>/.metadata/<version>/<timestamp>/Casks/<token>.json` または `.rb` です。古い名前で導入されている場合はその名前のディレクトリを確認します。
+
+導入版の定義が JSON の場合は、同じ Cask ディレクトリの `.metadata/INSTALL_RECEIPT.json` も読み、`source.version` が導入版と一致することを確かめます。Homebrew は保存済み JSON に `artifacts` がない場合、レシートの `uninstall_artifacts` から処理を補うことがあります。JSON だけで処理なしと判断せず、レシートの `uninstall_artifacts` と `uninstall_flight_blocks` も確認します。
+
+導入版や保存済み定義を特定できない、必要なレシートがない・読めない、版が一致しない、または旧版で実行される処理を確定できない場合は個別確認に回します。たとえば JSON に `artifacts` がなくレシートからも処理を確定できない場合や、`uninstall_flight_blocks` が `true` の場合は一括更新から外します。
 
 ```sh
 brew info --cask --json=v2 raspberry-pi-imager |
