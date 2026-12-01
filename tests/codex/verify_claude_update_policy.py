@@ -186,48 +186,20 @@ MARKETPLACE_KEYS = ("extraKnownMarketplaces", "additionalMarketplaces")
 
 
 def canonical_marketplace_repo(value: str) -> str | None:
-    raw = value.strip().lower()
-    without_ref = raw.split("#", 1)[0].split("?", 1)[0].rstrip("/")
-    if (
-        f"raw.githubusercontent.com/{CODEX_PLUGIN_REPO}/" in raw
-        and without_ref.endswith("marketplace.json")
-    ):
-        return CODEX_PLUGIN_REPO
-    text = without_ref
+    text = value.strip().lower().split("#", 1)[0].split("?", 1)[0].rstrip("/")
     if text.endswith(".git"):
         text = text[:-4].rstrip("/")
-    if (
-        text == CODEX_PLUGIN_REPO
-        or text.endswith("/" + CODEX_PLUGIN_REPO)
-        or text.endswith(":" + CODEX_PLUGIN_REPO)
-    ):
-        return CODEX_PLUGIN_REPO
-    raw_repo = _raw_marketplace_repo(without_ref)
-    if raw_repo is not None:
-        return raw_repo
-    return _repo_identity(text)
-
-
-def _raw_marketplace_repo(without_ref: str) -> str | None:
-    marker = "raw.githubusercontent.com/"
-    if marker not in without_ref or not without_ref.endswith("marketplace.json"):
+    rest = text.split("://", 1)[1] if "://" in text else text
+    host, _, path = rest.partition("/")
+    if host == "raw.githubusercontent.com" and text.endswith("marketplace.json"):
+        parts = [part for part in path.split("/") if part][:2]
+    else:
+        parts = [part for part in text.replace(":", "/").split("/") if part][-2:]
+    if len(parts) != 2:
         return None
-    parts = [part for part in without_ref.split(marker, 1)[1].split("/") if part]
-    if len(parts) < 2:
-        return None
-    return f"{parts[0]}/{parts[1]}"
-
-
-def _repo_identity(text: str) -> str | None:
-    path = text
-    if "://" in path:
-        path = path.split("://", 1)[1]
-        path = path.split("/", 1)[1] if "/" in path else ""
-    elif ":" in path:
-        path = path.split(":", 1)[1]
-    parts = [part for part in path.split("/") if part]
-    if len(parts) == 2:
-        return f"{parts[0]}/{parts[1]}"
+    repo = f"{parts[0]}/{parts[1]}"
+    if repo == CODEX_PLUGIN_REPO:
+        return repo
     return None
 
 
@@ -269,31 +241,32 @@ class Anchor(enum.Enum):
 
 @dataclass(frozen=True)
 class WriteGrant:
+    kind: str
     anchor: Anchor
     path: str
 
 
 ALLOWED_WRITE_GRANTS = (
-    WriteGrant(Anchor.ABSOLUTE, "/tmp"),
-    WriteGrant(Anchor.HOME, ".ssh/known_hosts"),
+    WriteGrant("sandbox", Anchor.ABSOLUTE, "/tmp"),
+    WriteGrant("sandbox", Anchor.HOME, ".ssh/known_hosts"),
 )
 
 
 def grant_from_sandbox_path(path: str) -> WriteGrant:
     if path.startswith("~/"):
-        return WriteGrant(Anchor.HOME, path[2:])
+        return WriteGrant("sandbox", Anchor.HOME, path[2:])
     if path.startswith("//"):
-        return WriteGrant(Anchor.ABSOLUTE, path[1:])
+        return WriteGrant("sandbox", Anchor.ABSOLUTE, path[1:])
     if path.startswith("/"):
-        return WriteGrant(Anchor.ABSOLUTE, path)
+        return WriteGrant("sandbox", Anchor.ABSOLUTE, path)
     if path.startswith("./"):
-        return WriteGrant(Anchor.SETTINGS, path[2:])
-    return WriteGrant(Anchor.SETTINGS, path)
+        return WriteGrant("sandbox", Anchor.SETTINGS, path[2:])
+    return WriteGrant("sandbox", Anchor.SETTINGS, path)
 
 
 def grant_from_edit_allow(entry: str) -> WriteGrant | None:
     if entry == "Edit":
-        return WriteGrant(Anchor.ANY, "")
+        return WriteGrant("edit", Anchor.ANY, "")
     match = _TOOL_RULE.match(entry)
     if match is None or match.group("tool") != "Edit":
         return None
@@ -302,24 +275,24 @@ def grant_from_edit_allow(entry: str) -> WriteGrant | None:
 
 def _grant_from_edit_path(path: str) -> WriteGrant:
     if path.startswith("//"):
-        return WriteGrant(Anchor.ABSOLUTE, path[1:])
+        return WriteGrant("edit", Anchor.ABSOLUTE, path[1:])
     if path.startswith("~/"):
-        return WriteGrant(Anchor.HOME, path[2:])
+        return WriteGrant("edit", Anchor.HOME, path[2:])
     if path.startswith("/"):
-        return WriteGrant(Anchor.SETTINGS, path[1:])
+        return WriteGrant("edit", Anchor.SETTINGS, path[1:])
     if path.startswith("./"):
-        return WriteGrant(Anchor.CWD, path[2:])
-    return WriteGrant(Anchor.CWD, path)
+        return WriteGrant("edit", Anchor.CWD, path[2:])
+    return WriteGrant("edit", Anchor.CWD, path)
 
 
 def grant_from_additional_directory(path: str) -> WriteGrant:
     if path.startswith("~/"):
-        return WriteGrant(Anchor.HOME, path[2:])
+        return WriteGrant("directory", Anchor.HOME, path[2:])
     if path.startswith("./"):
-        return WriteGrant(Anchor.CWD, path[2:])
+        return WriteGrant("directory", Anchor.CWD, path[2:])
     if path.startswith("/"):
-        return WriteGrant(Anchor.ABSOLUTE, path)
-    return WriteGrant(Anchor.CWD, path)
+        return WriteGrant("directory", Anchor.ABSOLUTE, path)
+    return WriteGrant("directory", Anchor.CWD, path)
 
 
 def _unlisted_write(where: str, entry: str, grant: WriteGrant) -> str:
@@ -375,17 +348,8 @@ def _edit_write_failures(allow: object) -> list[str]:
     for entry in allow:
         if not isinstance(entry, str):
             continue
-        grant = grant_from_edit_allow(entry)
-        if grant is None:
-            grant = grant_from_edit_allow(entry.strip())
-            if entry != entry.strip() and grant is not None:
-                failures.append(
-                    f'permissions.allow entry "{entry}" is not an allowlisted write. '
-                    "Update ALLOWED_WRITE_GRANTS in tests/codex/verify_claude_update_policy.py "
-                    "if the addition is intentional"
-                )
-            continue
-        if grant not in allowed:
+        grant = grant_from_edit_allow(entry.strip())
+        if grant is not None and grant not in allowed:
             failures.append(_unlisted_write("permissions.allow", entry, grant))
     return failures
 
