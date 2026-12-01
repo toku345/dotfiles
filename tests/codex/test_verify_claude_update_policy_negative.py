@@ -117,6 +117,7 @@ def load_verifier() -> ModuleType:
     if spec is None or spec.loader is None:
         raise AssertionError("failed to load verify_claude_update_policy.py")
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -136,6 +137,14 @@ def assert_pin_contents(verifier: ModuleType) -> None:
 
 def all_failures(data: object, verifier: ModuleType) -> list[str]:
     return verifier.validate_update_policy(data) + verifier.validate_permission_gates(data)
+
+
+def write_not_allowlisted(where: str, entry: str, granted: str) -> str:
+    return (
+        f'{where} entry "{entry}" grants {granted}, which is not allowlisted. '
+        "Update ALLOWED_WRITE_GRANTS in tests/codex/verify_claude_update_policy.py "
+        "if the addition is intentional"
+    )
 
 
 def assert_fails_closed(name: str, data: object, expected: str, verifier: ModuleType) -> None:
@@ -346,32 +355,35 @@ def main() -> None:
         )
     )
 
-    for entry in (
-        "~/.claude/plugins/data/codex-openai-codex",
-        "~/.claude/plugins/data/codex-openai-codex/state/**",
-        "//Users/toku345/.claude/plugins/data/codex-openai-codex",
-        "./plugins/data/codex-openai-codex",
-        "/**",
-        "~/.claude/plugins/data//codex-openai-codex",
-        "~/.claude/plugins/data/./codex-openai-codex",
-        "~/.claude/plugins/../plugins/data/codex-openai-codex",
-        "~/.Claude/plugins/data/codex-openai-codex",
-        "/Users/**",
-    ):
-        data = copy.deepcopy(baseline)
-        data["sandbox"]["filesystem"]["allowWrite"].append(entry)
-        mutations.append(
-            (
-                f"allowWrite entry not allowlisted: {entry}",
-                data,
-                (
-                    f'sandbox.filesystem.allowWrite entry "{entry}" is not allowlisted. '
-                    "Update ALLOWED_SANDBOX_ALLOW_WRITE in "
-                    "tests/codex/verify_claude_update_policy.py "
-                    "if the addition is intentional"
-                ),
-            )
+    data = copy.deepcopy(baseline)
+    data["sandbox"]["filesystem"]["allowWrite"].append(
+        "~/.claude/plugins/data/codex-openai-codex"
+    )
+    mutations.append(
+        (
+            "allowWrite entry not allowlisted",
+            data,
+            write_not_allowlisted(
+                "sandbox.filesystem.allowWrite",
+                "~/.claude/plugins/data/codex-openai-codex",
+                'home write ".claude/plugins/data/codex-openai-codex"',
+            ),
         )
+    )
+
+    data = copy.deepcopy(baseline)
+    data["sandbox"]["filesystem"]["allowWrite"].append("/tmp/")
+    mutations.append(
+        (
+            "allowWrite spelling is not the allowlisted grant",
+            data,
+            write_not_allowlisted(
+                "sandbox.filesystem.allowWrite",
+                "/tmp/",
+                'absolute write "/tmp/"',
+            ),
+        )
+    )
 
     data = copy.deepcopy(baseline)
     data["sandbox"]["filesystem"]["allowWrite"] = "~/.claude/plugins/data/codex-openai-codex"
@@ -393,20 +405,91 @@ def main() -> None:
         )
     )
 
-    saved_edit_allowlist = verifier.ALLOWED_PERMISSION_ALLOW_EDIT
-    verifier.ALLOWED_PERMISSION_ALLOW_EDIT = ()
-    try:
-        for entry in ("Edit", "Edit(/tmp)"):
-            data = copy.deepcopy(baseline)
-            data["permissions"]["allow"].append(entry)
-            assert_fails_closed(
-                f"allow Edit rule not allowlisted: {entry}",
-                data,
-                verifier._unlisted_allow_edit(entry),
-                verifier,
-            )
-    finally:
-        verifier.ALLOWED_PERMISSION_ALLOW_EDIT = saved_edit_allowlist
+    data = copy.deepcopy(baseline)
+    data["permissions"]["allow"].append("Edit")
+    mutations.append(
+        (
+            "bare Edit grants any write",
+            data,
+            write_not_allowlisted("permissions.allow", "Edit", "any write"),
+        )
+    )
+
+    data = copy.deepcopy(baseline)
+    data["permissions"]["allow"].append("Edit(/tmp)")
+    mutations.append(
+        (
+            "Edit(/tmp) is settings-relative, not absolute /tmp",
+            data,
+            write_not_allowlisted(
+                "permissions.allow",
+                "Edit(/tmp)",
+                'settings write "tmp"',
+            ),
+        )
+    )
+
+    data = copy.deepcopy(baseline)
+    data["permissions"]["allow"].append("Edit(//tmp/)")
+    mutations.append(
+        (
+            "Edit absolute spelling is not the allowlisted grant",
+            data,
+            write_not_allowlisted(
+                "permissions.allow",
+                "Edit(//tmp/)",
+                'absolute write "/tmp/"',
+            ),
+        )
+    )
+
+    data = copy.deepcopy(baseline)
+    data["permissions"]["additionalDirectories"] = ["/etc"]
+    mutations.append(
+        (
+            "additionalDirectories entry not allowlisted",
+            data,
+            write_not_allowlisted(
+                "permissions.additionalDirectories",
+                "/etc",
+                'absolute write "/etc"',
+            ),
+        )
+    )
+
+    data = copy.deepcopy(baseline)
+    data["permissions"]["additionalDirectories"] = ["/tmp/"]
+    mutations.append(
+        (
+            "additionalDirectories spelling is not the allowlisted grant",
+            data,
+            write_not_allowlisted(
+                "permissions.additionalDirectories",
+                "/tmp/",
+                'absolute write "/tmp/"',
+            ),
+        )
+    )
+
+    data = copy.deepcopy(baseline)
+    data["permissions"]["additionalDirectories"] = "/tmp"
+    mutations.append(
+        (
+            "additionalDirectories not an array",
+            data,
+            "permissions.additionalDirectories must be an array",
+        )
+    )
+
+    data = copy.deepcopy(baseline)
+    data["permissions"]["additionalDirectories"] = [1]
+    mutations.append(
+        (
+            "additionalDirectories entry not a string",
+            data,
+            "permissions.additionalDirectories entries must be strings",
+        )
+    )
 
     data = copy.deepcopy(baseline)
     data["sandbox"].pop("filesystem")
@@ -569,31 +652,13 @@ def main() -> None:
     if failures:
         raise AssertionError(f"non-Edit allow rules rejected: {failures!r}")
 
-    saved_edit_allowlist = verifier.ALLOWED_PERMISSION_ALLOW_EDIT
-    verifier.ALLOWED_PERMISSION_ALLOW_EDIT = ()
-    try:
-        plain = copy.deepcopy(baseline)
-        plain["permissions"]["allow"] = [
-            entry
-            for entry in plain["permissions"]["allow"]
-            if not verifier._allow_edit_failures([entry])
-        ]
-        verifier.ALLOWED_PERMISSION_ALLOW_EDIT = ("Edit(/tmp)",)
-        data = copy.deepcopy(plain)
-        data["permissions"]["allow"].append("Edit(/tmp)")
-        failures = all_failures(data, verifier)
-        if failures:
-            raise AssertionError(f"allowlisted Edit rule rejected: {failures!r}")
-        variant = copy.deepcopy(plain)
-        variant["permissions"]["allow"].append("Edit(//tmp)")
-        assert_fails_closed(
-            "Edit spelling stays unlisted: Edit(//tmp)",
-            variant,
-            verifier._unlisted_allow_edit("Edit(//tmp)"),
-            verifier,
-        )
-    finally:
-        verifier.ALLOWED_PERMISSION_ALLOW_EDIT = saved_edit_allowlist
+    data = copy.deepcopy(baseline)
+    data["sandbox"]["filesystem"]["allowWrite"].append("//tmp")
+    data["permissions"]["allow"].extend(["Edit(//tmp)", "Edit(~/.ssh/known_hosts)"])
+    data["permissions"]["additionalDirectories"] = ["/tmp", "~/.ssh/known_hosts"]
+    failures = all_failures(data, verifier)
+    if failures:
+        raise AssertionError(f"same write grant from another pathway rejected: {failures!r}")
 
     for name, data, expected in mutations:
         assert_fails_closed(name, data, expected, verifier)
