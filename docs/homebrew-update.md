@@ -257,11 +257,13 @@ helperはchecksum、download URL、homepage、artifactとtarget、release asset 
 
 ### 手動レビュー対象
 
-通常の一括更新に入れる前に、候補のメタデータを確認します。複数の Cask 名を指定するとまとめて取得できます。定義が候補版に対応するかを見て、`depends_on` の Formula と Cask が導入済みかを `brew list --formula` と `brew list --cask` でそれぞれ確認します。候補版の定義を確かめられないものは個別確認に回します。
+通常の一括更新に入れる前に、候補のメタデータを確認します。複数の Cask 名を指定するとまとめて取得できます。定義が候補版に対応することを確認し、`depends_on` の Formula・Cask と、それらがさらに必要とする依存までたどります。Formula は導入済みで `brew --prefix` 配下の `opt` から有効な keg にリンクされていること、Cask は導入済みであることを確認します。
+
+配布物の実際の展開方式と、展開に必要なツールやその依存も確認します。`depends_on` が空でも、たとえば `font-sarasa-gothic` の `.7z` を展開するために `p7zip` が必要になる場合があります。Cask の dry-run や `--skip-cask-deps` だけでは Formula の追加を判断できません。候補版の定義、展開方式、依存の充足を確認できないものは個別確認に回します。サービス操作やアンインストール時の処理は、候補版に加えて導入済みの定義も確認します。
 
 ```sh
 brew info --cask --json=v2 raspberry-pi-imager |
-  jq -e '.casks[] | {token, tap, version, sha256, auto_updates, url, artifacts, depends_on}'
+  jq -e '.casks[] | {token, tap, version, sha256, auto_updates, url, container, artifacts, depends_on}'
 ```
 
 - `auto_updates: true`: アプリ自身の更新機構がHomebrew外で動く可能性がある
@@ -284,7 +286,7 @@ Cask を棚卸しし、通常更新で扱えるかを判断するための規則
 2. **`deprecated` または `disabled` が true** → 記録された後継 (`deprecation_replacement_formula` / `deprecation_replacement_cask`、`disable_replacement_formula` / `disable_replacement_cask`) があればそれを示し、後継に移すか削除するかを尋ねます。
 3. **Codex または Claude Code** → 利用者が更新時期を決める対象として示します。
 4. **`auto_updates: true`** → アプリ自身の更新に任せ、そう扱ったことだけを報告します。
-5. **個別確認が必要** → サードパーティ tap、固定バージョンや SHA-256 がない、`pkg` や `installer` がある、未導入の依存がある、依存の状態を確認できない場合は、理由を示して一括更新から外します。
+5. **個別確認が必要** → サードパーティ tap、固定バージョンや SHA-256 がない、`pkg`、`installer`、サービスの操作、インストール前後の処理、アンインストール時の script や `launchctl` がある場合、または推移的・展開用の依存に不足や不明点がある場合は、理由を示して一括更新から外します。
 6. **公式の通常更新候補** → `homebrew/cask` の固定バージョン・SHA-256 付きで、配布元を信頼しており、通常の `brew outdated` に出るものを [通常更新](#通常更新) の一覧に入れます。一覧に出ないものは、観測結果を示します。
 
 `brew info` か `brew outdated` が失敗したときは、分類せずに「確認できなかった」と報告します。ユーザーが `brew update` を実行していない、または失敗したときは、metadata が古いかもしれないことを報告に書きます。
