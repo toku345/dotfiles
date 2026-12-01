@@ -250,6 +250,23 @@ def main() -> None:
     data["extraKnownMarketplaces"] = {
         "codex-cc": {
             "source": {
+                "source": "git",
+                "url": "https://github.com/openai//codex-plugin-cc",
+            }
+        }
+    }
+    mutations.append(
+        (
+            "Codex plugin git url with a double slash registered",
+            data,
+            'extraKnownMarketplaces must not register "openai/codex-plugin-cc"',
+        )
+    )
+
+    data = copy.deepcopy(baseline)
+    data["extraKnownMarketplaces"] = {
+        "codex-cc": {
+            "source": {
                 "source": "url",
                 "url": "https://raw.githubusercontent.com/openai/codex-plugin-cc/main/.claude-plugin/marketplace.json",
             }
@@ -372,20 +389,6 @@ def main() -> None:
     )
 
     data = copy.deepcopy(baseline)
-    data["sandbox"]["filesystem"]["allowWrite"].append("/tmp/")
-    mutations.append(
-        (
-            "allowWrite spelling is not the allowlisted grant",
-            data,
-            write_not_allowlisted(
-                "sandbox.filesystem.allowWrite",
-                "/tmp/",
-                'absolute write "/tmp/"',
-            ),
-        )
-    )
-
-    data = copy.deepcopy(baseline)
     data["sandbox"]["filesystem"]["allowWrite"] = "~/.claude/plugins/data/codex-openai-codex"
     mutations.append(
         (
@@ -430,27 +433,15 @@ def main() -> None:
     )
 
     data = copy.deepcopy(baseline)
-    data["permissions"]["allow"].append(" Edit(//tmp)")
+    data["permissions"]["allow"].append("Edit(//tmp)")
     mutations.append(
         (
-            "padded Edit spelling is not the allowlisted grant",
-            data,
-            'permissions.allow entry " Edit(//tmp)" is not an allowlisted write. '
-            "Update ALLOWED_WRITE_GRANTS in tests/codex/verify_claude_update_policy.py "
-            "if the addition is intentional",
-        )
-    )
-
-    data = copy.deepcopy(baseline)
-    data["permissions"]["allow"].append("Edit(//tmp/)")
-    mutations.append(
-        (
-            "Edit absolute spelling is not the allowlisted grant",
+            "Edit(//tmp) is a different kind",
             data,
             write_not_allowlisted(
                 "permissions.allow",
-                "Edit(//tmp/)",
-                'absolute write "/tmp/"',
+                "Edit(//tmp)",
+                'absolute write "/tmp"',
             ),
         )
     )
@@ -470,15 +461,15 @@ def main() -> None:
     )
 
     data = copy.deepcopy(baseline)
-    data["permissions"]["additionalDirectories"] = ["/tmp/"]
+    data["permissions"]["additionalDirectories"] = ["/tmp"]
     mutations.append(
         (
-            "additionalDirectories spelling is not the allowlisted grant",
+            "additionalDirectories /tmp is a different kind",
             data,
             write_not_allowlisted(
                 "permissions.additionalDirectories",
-                "/tmp/",
-                'absolute write "/tmp/"',
+                "/tmp",
+                'absolute write "/tmp"',
             ),
         )
     )
@@ -666,11 +657,9 @@ def main() -> None:
 
     data = copy.deepcopy(baseline)
     data["sandbox"]["filesystem"]["allowWrite"].append("//tmp")
-    data["permissions"]["allow"].extend(["Edit(//tmp)", "Edit(~/.ssh/known_hosts)"])
-    data["permissions"]["additionalDirectories"] = ["/tmp", "~/.ssh/known_hosts"]
     failures = all_failures(data, verifier)
     if failures:
-        raise AssertionError(f"same write grant from another pathway rejected: {failures!r}")
+        raise AssertionError(f"sandbox //tmp rejected: {failures!r}")
 
     for name, data, expected in mutations:
         assert_fails_closed(name, data, expected, verifier)
