@@ -10,7 +10,7 @@ setup() {
   cd "$BATS_TEST_TMPDIR" || return 1
   mkdir -p .chezmoiscripts dot_local/bin dot_local/lib dot_git-template/hooks \
     tests/bats/bin .claude/hooks .codex/hooks private_dot_claude/skills private_dot_codex \
-    private_dot_codex-fugu scripts/codex-config scripts/hooks
+    private_dot_codex-fugu scripts/codex-config scripts/homebrew scripts/hooks
 }
 
 @test "CI inventory: lint all hook and helper files, including unchanged and shebang-less files" {
@@ -29,10 +29,12 @@ setup() {
 @test "CI inventory: preserve shell templates and exclude non-shell executables" {
   printf '#!/usr/bin/env bash\necho {{ .chezmoi.os }}\n' \
     > .chezmoiscripts/check.sh.tmpl
+  printf '#!/usr/bin/env bash\nprintf "inventory\\n"\n' > scripts/homebrew/check.sh
   printf '#!/usr/bin/env python3\nprint("ok")\n' > dot_local/bin/executable_python
   run --separate-stderr "$BASH5_BIN" "$LINT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Checking template: .chezmoiscripts/check.sh.tmpl"* ]]
+  [[ "$output" == *"Checking: scripts/homebrew/check.sh"* ]]
   [[ "$output" == *"Skipping non-shell script: dot_local/bin/executable_python"* ]]
 }
 
