@@ -118,6 +118,21 @@ class RemnantTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(proc.stdout, "")
 
+    def test_absolute_writable_root_is_a_remnant(self) -> None:
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(base, ignore_errors=True))
+        home = base / "home"
+        codex = home / ".codex"
+        codex.mkdir(parents=True)
+        (codex / "config.toml").write_text(
+            'writable_roots = ["/Users/toku345/.agents/skills/agmsg/db", '
+            '"/Users/toku345/.agents/skills/agmsg/runtime"]\n'
+        )
+        proc = run_check(base, "remnants", "--home", str(home))
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn(f"agmsg\tcontains\t{codex / 'config.toml'}\t/.agents/skills/agmsg/db", proc.stdout.splitlines())
+        self.assertNotIn("/.agents/skills/agmsg/run", proc.stdout)
+
 
 class GateTests(unittest.TestCase):
     def setUp(self) -> None:

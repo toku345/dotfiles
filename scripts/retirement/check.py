@@ -85,7 +85,7 @@ def _bounded(line: str, text: str) -> bool:
             return False
         before = line[index - 1] if index else ""
         after = line[index + size] if index + size < len(line) else ""
-        if before not in _EDGE and after not in _EDGE:
+        if (text.startswith("/") or before not in _EDGE) and after not in _EDGE:
             return True
         start = index + 1
 
