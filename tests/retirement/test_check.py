@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -77,6 +78,20 @@ class RemnantTests(unittest.TestCase):
         self.assertIn(f"agmsg\texists\t{skill}", lines)
         self.assertIn(f"agmsg\tcontains\t{codex / 'config.toml'}\t/.agents/skills/agmsg/db", lines)
         self.assertIn(f"agmsg\tcontains\t{hook}\tskills/agmsg/scripts/check-inbox.sh", lines)
+
+    def test_unreadable_team_config_is_reported(self) -> None:
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(base, ignore_errors=True))
+        home = base / "home"
+        config = home / ".agents/skills/agmsg/teams/alpha/config.json"
+        config.parent.mkdir(parents=True)
+        config.write_text("{")
+        proc = run_check(base, "remnants", "--home", str(home))
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertEqual(proc.stdout, f"agmsg\texists\t{home / '.agents/skills/agmsg'}\n")
+        lines = proc.stderr.splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith(f"{config}: "), lines[0])
 
 
 class GateTests(unittest.TestCase):
@@ -216,3 +231,68 @@ class GateTests(unittest.TestCase):
         proc = self._gate("0" * 40, "HEAD")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout, "")
+
+    @needs_chezmoi
+    def test_unmanaged_deletion_passes(self) -> None:
+        path = self.repo / "docs/readme.md"
+        path.parent.mkdir()
+        path.write_text("notes\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
+        head = commit_all(self.repo, "delete unmanaged")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, "")
+
+    @needs_chezmoi
+    def test_rename_to_a_different_target_is_missing(self) -> None:
+        path = self.repo / "dot_bashrc"
+        path.write_text("echo bash\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
+        (self.repo / "dot_zshrc").write_text("echo zsh\n")
+        head = commit_all(self.repo, "rename to zsh")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, "missing\t.bashrc\n")
+
+    @needs_chezmoi
+    def test_subdirectory_ignore_covers_the_deleted_target(self) -> None:
+        path = self.repo / "private_dot_claude/notes.txt"
+        path.parent.mkdir(parents=True)
+        path.write_text("note\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
+        moved = self.repo / "private_dot_claude/commands/notes.txt"
+        moved.parent.mkdir()
+        moved.write_text("note\n")
+        (self.repo / "private_dot_claude/.chezmoiignore").write_text("notes.txt\ncommands/\n")
+        head = commit_all(self.repo, "move into subdirectory ignore")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, "")
+
+    @needs_chezmoi
+    def test_vpn_check_deletion_is_missing(self) -> None:
+        ignore = self.repo / "private_dot_config/starship/.chezmoiignore.tmpl"
+        ignore.parent.mkdir(parents=True)
+        shutil.copy(ROOT / "private_dot_config/starship/.chezmoiignore.tmpl", ignore)
+        path = self.repo / "private_dot_config/starship/encrypted_executable_check-vpn.sh.age"
+        path.write_text("age-ciphertext\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
+        head = commit_all(self.repo, "delete vpn helper")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, "missing\t.config/starship/check-vpn.sh\n")
+
+    def test_ignore_data_keys_are_enabled(self) -> None:
+        keys: set[str] = set()
+        for path in ROOT.rglob(".chezmoiignore*"):
+            if not path.is_file() or ".git" in path.parts:
+                continue
+            keys.update(re.findall(r'index \. "([^"]+)"', path.read_text(encoding="utf-8")))
+        source = CHECK.read_text(encoding="utf-8")
+        self.assertTrue(keys)
+        for key in keys:
+            self.assertIn(f"{key} = true", source)
