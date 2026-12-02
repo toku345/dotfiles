@@ -304,14 +304,15 @@ def _managed_for_os(binary: str, source: Path, os_name: str) -> set[str]:
 def deleted_managed_paths(root: Path, base: str, head: str) -> list[str]:
     if base == _NO_PARENT:
         return []
-    deleted = _git_deleted(root, base, head)
+    point = _merge_base(root, base, head)
+    deleted = _git_deleted(root, point, head)
     if not deleted:
         return []
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / "src"
         source.mkdir()
         archive = subprocess.run(
-            ["git", "-C", str(root), "archive", base],
+            ["git", "-C", str(root), "archive", point],
             check=False,
             capture_output=True,
         )
@@ -331,6 +332,18 @@ def deleted_managed_paths(root: Path, base: str, head: str) -> list[str]:
     return sorted(path for path in deleted if path in managed)
 
 
+def _merge_base(root: Path, base: str, head: str) -> str:
+    proc = subprocess.run(
+        ["git", "-C", str(root), "merge-base", base, head],
+        check=False,
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        detail = proc.stderr.decode(errors="replace").strip()
+        raise ListError(_missing_base(detail))
+    return proc.stdout.decode().strip()
+
+
 def _git_deleted(root: Path, base: str, head: str) -> list[str]:
     proc = subprocess.run(
         [
@@ -342,7 +355,8 @@ def _git_deleted(root: Path, base: str, head: str) -> list[str]:
             "--diff-filter=D",
             "-z",
             "--name-only",
-            f"{base}...{head}",
+            base,
+            head,
         ],
         check=False,
         capture_output=True,
@@ -354,7 +368,7 @@ def _git_deleted(root: Path, base: str, head: str) -> list[str]:
 
 
 def _missing_base(detail: str) -> str:
-    reason = "削除差分を取れません。base がこの clone に無いと three-dot diff は失敗します"
+    reason = "削除差分を取れません。base がこの clone に無いと merge-base は失敗します"
     return f"{reason}: {detail}" if detail else reason
 
 
