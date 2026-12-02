@@ -1,6 +1,6 @@
 # Homebrew 更新手順
 
-この手順書は、未確認の更新を普段使いの環境へ偶然取り込まず、通常更新を確認後に個別適用するためのものです。方針の根拠は [ADR 0026](adr/0026-development-update-policy.md)、開発環境全体のセキュリティ方針は [security.md](security.md) を参照してください。
+この手順書は、未確認の更新を普段使いの環境へ偶然取り込まず、通常更新の内容を確認し、選んだパッケージをまとめて更新するためのものです。方針の根拠は [ADR 0026](adr/0026-development-update-policy.md)、開発環境全体のセキュリティ方針は [security.md](security.md) を参照してください。
 
 言語ランタイムと、lock に provenance が記録される CLI は mise で管理します ([mise.md](mise.md)、[ADR 0041](adr/0041-mise-for-cli-and-runtime-management.md))。Homebrew にはライブラリ・基盤・Cask・checksum のみの CLI、言語ツールチェーンのマネージャ (rustup, ghcup, opam, uv) が残ります。仕事でだけ使うツール (terraform、tflint など) はこの repo では配らず、会社プロジェクトの `mise.toml`、または仕事用のマシンで個別に管理します。
 
@@ -27,9 +27,75 @@ gh auth status
 
 `brew developer state` はdisabledか、少なくとも`HOMEBREW_UPDATE_TO_TAG`によりstable tagへ更新すると表示される必要があります。Bottle attestationには有効なGitHub CLI認証が必要です。
 
-## 通常のFormula更新
+## 通常更新
 
-この2つのhelperでは通常更新を標準48時間保留します。個別に保存した待機時間があれば優先します。security advisory、active exploit、作業を復旧するbreak/fixはこの待機期間を省略します。
+### 候補を集めて選ぶ
+
+1. Homebrew 本体の更新や改名されたパッケージの移行が起こりうることを確認し、端末で `brew update` を単独で実行します。失敗した場合は、メタデータの更新を確認できるまで upgrade に進みません。
+2. `brew outdated --formula --verbose` と、macOS では `brew outdated --cask --verbose` を確認します。候補は一つの一覧にまとめ、現在版と候補版を見て今回の対象を選びます。通常更新の対象は、公式 `homebrew/core` の Bottle と、信頼している配布元の固定バージョン・SHA-256 付き公式 Cask です。固定の待機時間は設けません。署名付きの来歴情報や checksum の検証は、管理設定に従って Homebrew が行います。検証に使う `gh` 自身は例外です。[高権限 CLI](#高権限cli) の手順で事前に検証します。
+3. 認証、クラウド、コンテナ、入力監視、エディターなど影響の大きいツールは同じ一覧で目印を付け、リリースノートと変更点を見て個別に選びます。依存として更新される場合も同様です。これらは個別確認の対象で、更新は利用者が実行します。Codex と Claude Code は一括更新から外し、利用者がリリースノートと公開からの経過時間を見て、自分で更新します。`brew update` は利用者が行います。通常の Formula の upgrade は [エージェントに任せる手順](#エージェントに-formula-更新を任せる) も選べます。
+
+ソースビルドやサードパーティ tap は個別に確認します。サードパーティの完全修飾名を指定すると dry-run でも trust が登録される場合があるため、配布元を確認してから個別に扱います。Cask は [Cask の扱いの決め方](#cask-の扱いの決め方) に従って対象を選びます。セキュリティ修正は速やかに適用し、`git`、`curl`、`openssl`、`ca-certificates` などを長期間 pin しません。
+
+### 更新範囲を確認して実行する
+
+パッケージ名を選んだものに置き換え、該当する種別だけ dry-run します。Formula・Cask どちらの dry-run でも、実行前に [実行可能な `gh` と認証の事前確認](#dry-run-前に-gh-を確認する) を行います。更新・追加されるパッケージとバージョンを確認します。
+
+```sh
+HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade --dry-run --formula ripgrep jq
+HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade --dry-run --cask --no-quit --skip-cask-deps raspberry-pi-imager
+```
+
+dry-run に出た通常の依存は同じ確認に含めます。Codex や Claude Code、個別確認が必要な依存が入る場合は、その依存を必要とする更新を外して見直します。ソースビルドが予定に出た Formula は個別確認に回します。Cask の dry-run だけでは未導入の依存を確認できないため、事前に Cask のメタデータも確認します。`--skip-cask-deps` が省くのは Cask の依存です。Formula の依存は別途確認します。
+
+確認した種別だけ、同じ対象とオプションで `--dry-run` を外して実行します。名前を指定した upgrade では対話確認が省かれることがあります。メタデータを更新し直した場合や、対象・バージョン・依存が変わった場合は、改めて dry-run します。
+
+```sh
+HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade --formula ripgrep jq
+HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade --cask --no-quit --skip-cask-deps raspberry-pi-imager
+```
+
+自動 cleanup はコマンド単位で抑えます。必要なら別途 `brew cleanup --dry-run` で削除範囲を確認します。
+
+更新後は適用されたバージョンを読み返します。Formula を更新した場合は [更新後のリンク検査](#更新後のリンク検査) を行います。途中で失敗した場合は、一部が更新済みの可能性があるため、バージョンと失敗理由を確認してから再実行を判断します。
+
+### dry-run 前に gh を確認する
+
+dry-run の前に、Homebrew が参照する PATH または prefix の `opt/gh/bin` / `bin` に実行可能な `gh` があり、その `gh` で `gh auth status --hostname github.com` が成功することを確認します。Bottle 来歴検証が有効なとき、Homebrew は Cask だけを指定しても `gh` を探し、見つからなければ dry-run 中にも導入する場合があります。実行可能な `gh` と認証を確認できなければ、どちらの dry-run も見合わせます。
+
+### エージェントに Formula 更新を任せる
+
+Codex のリポジトリ内スキル [`homebrew-update`](../.agents/skills/homebrew-update/SKILL.md) を使い、「選んだ Formula の更新も任せたい」と頼めます。対象は公式 `homebrew/core` の Bottle による通常更新です。Cask、[影響の大きい Formula](#高権限cli)、サードパーティ tap、ソースビルドなどの個別確認対象は利用者が実行します。依存として追加・更新されるものにも同じ基準を適用します。
+
+1. 利用者が対象マシンで `brew update` を済ませたことを確認します。同じマシンの `brew config` で管理設定が有効なことを確認します。特に `HOMEBREW_NO_AUTO_UPDATE`、`HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK`、`HOMEBREW_VERIFY_ATTESTATIONS` が有効で、`HOMEBREW_NO_VERIFY_ATTESTATIONS` が無効であることを確かめます。[`gh` と認証の事前確認](#dry-run-前に-gh-を確認する) も行い、確認できなければ利用者に案内します。
+2. 上の Formula の例と同じオプションで、選ばれた名前を指定して dry-run します。終了コード、標準出力・標準エラーを確認します。失敗、`pkgconf` の再インストールなど予定外の変更、影響を判断できない警告があれば止めます。インストール済みの状態を控え、実行するマシンとコマンド、対象の旧版と候補版、追加・更新される依存を示します。依存も通常更新の対象に該当するか確認し、判定できない場合は見送ります。利用者の明示承認を待ちます。Homebrew の対話確認やツールの自動承認は、この承認を代替しません。
+3. 管理設定と認証の確認、dry-run、実行は同じ実行ユーザー、HOME・XDG 系の設定、PATH、sandbox 環境で行います。権限や実行環境が変わる場合は、その環境で確認からやり直します。更新直前に同じマシン、`brew` の実体、prefix、管理設定、`gh` の事前確認と dry-run をやり直します。版、操作、依存の範囲が変わった場合は新しい予定を示して承認を取り直します。予定が一致したら、同じコマンドから `--dry-run` だけを外して実行します。
+4. インストール状態を読み返し、対象と依存の版を確認します。Formula が1件でも追加・更新された場合は、途中で失敗・中断した場合も [更新後のリンク検査](#更新後のリンク検査) を行います。導入状態を読み返せない、または検査を完了できない場合は、該当する結果を未確認として報告します。失敗や中断の後は自動で再試行せずに止まります。
+
+dry-run と実行の間に別の操作で Homebrew の状態が変わると、予定と実際がずれる可能性があります。試用中は同じ Homebrew に対する並行操作を避けます。
+
+### 更新後のリンク検査
+
+更新・追加した Formula を名前で指定して検査し、その後に全体も検査します。全体の検査では、今回の対象を使う既存の Formula にも問題が出ていないか確認できます。次は `expat` だけを更新した場合の例です。
+
+```sh
+HOMEBREW_DEVELOPER=1 brew linkage --test expat
+HOMEBREW_DEVELOPER=1 brew linkage --test
+```
+
+`brew linkage` は developer command です。`HOMEBREW_DEVELOPER=1` はリンク検査のコマンドだけに付け、Homebrew が developer mode を恒久設定に記録するのを避けます。通常のシェルや更新コマンドには設定しません。
+
+結果は、実際に更新された版、対象のリンク検査、全体のリンク検査を分けて記録します。標準出力と標準エラーを確認し、終了コードと指摘を報告します。Homebrew のバージョンによって検査範囲が異なり得るため、未宣言依存は出力に表示されたものを報告します（Homebrew 7.0.18 では `--test` で表示・判定されます）。
+
+- `Missing libraries` や `Broken dependencies` が出たら、該当する Formula と欠落・破損の内容を示します。
+- `Undeclared dependencies with linkage` だけなら、Formula 名と未宣言のリンク先を報告します。定義に記載されていないリンクが検出された状態で、ライブラリの欠落とは区別します。
+- コマンド自体の失敗やその他の指摘は、診断内容を示します。出力を確認できなければ検査結果は未確認とします。
+
+更新前の検査結果がなければ、指摘の発生時期は判断できません。
+
+## 追加検査を行う helper
+
+公開時刻や配布物の照合、更新後の動作確認が必要な場合は、既存の `bru` / `brcu` を選べます。この2つの helper では標準48時間の待機を適用します。個別に保存した待機時間があれば優先します。security advisory、active exploit、作業を復旧するbreak/fixはこの待機期間を省略します。
 
 `brew-reviewed-upgrade` と `brew-reviewed-cask-upgrade` は Bash 5+ が必要です。macOS system Bash 3.2 が選ばれる場合は、`brew install bash` を実行し、Homebrewの `bin` directoryが `/bin` より前にPATHへ入っていることを確認してください。helperは古いBashを検出するとHomebrew操作前にexit 2で停止します。
 
@@ -131,22 +197,21 @@ cooldownを通過または明示的に例外指定した後、helperは完全な
 
 ## 定期inventory
 
-個別更新とは分離して、少なくとも高権限CLIとpinしたpackageの四半期レビュー時に全体inventoryを確認します。この手順は一覧を更新・表示するだけで、FormulaやCaskをupgradeしません。
+少なくとも高権限CLIとpinしたpackageの四半期レビュー時に全体inventoryを確認します。上の手順に従って先にメタデータを更新します。
 
 ```sh
-brew update &&
-  brew outdated --formula --verbose &&
-  brew outdated --cask --greedy --verbose
+brew outdated --formula --verbose
+brew outdated --cask --greedy --verbose  # macOS
 ```
 
-一覧から更新するFormulaまたは対応Caskを1件選び、release notesとcooldownを確認して各Quick Startを実行します。厳格helperの対象外Caskは後述の手順で個別にレビューします。
+ここでは自動更新や固定バージョンのない Cask も棚卸しします。更新は [通常更新](#通常更新) の手順に従います。
 
 ## dependentの修復
 
 `~/.homebrew/brew.env` は継承したshell環境より後に読み込まれるため、`env -u HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK`では設定を解除できません。指定外packageを自動更新する経路へ戻さず、失敗したdependentを個別に確認します。
 
 ```sh
-brew linkage --test
+HOMEBREW_DEVELOPER=1 brew linkage --test
 brew upgrade --dry-run <dependent>
 brew upgrade <dependent>
 
@@ -162,11 +227,15 @@ brew reinstall <dependent>
 
 更新前にrelease notes、publisher、version、変更範囲を確認します。pinする場合は少なくとも四半期ごとにsecurity updateを確認し、長期間放置しません。`git`、`curl`、`openssl`、`ca-certificates`などのsecurity-sensitive libraryは長期pinしません。
 
+Homebrew で `gh` を更新する場合は、事前に `brew verify gh` で候補の Bottle を検証します。Homebrew は通常の Bottle 来歴検証で、検証に使う `gh` 自身を除外します。終了コードが `0` で、使用する候補版と対象プラットフォームの Bottle について `has a valid attestation` と表示されたことを確認します。検証の成否にかかわらず `brew developer off` で developer mode を戻し、検証と復帰がともに成功してから更新します。
+
 ## Cask
 
 Caskはvendorがbuildしたartifactをinstallするため、`homebrew/core` Bottleのattestationや`brew vulns`による検査は利用できません。固定checksumはdownload内容をHomebrew metadataへ結び付けますが、publisherやbuild provenanceまでは証明しません。
 
 ### Quick Start
+
+追加検査が必要なときの例です。Codex の通常の更新時期は、利用者がリリース情報を見て決めます。
 
 ```sh
 brew-reviewed-cask-upgrade codex
@@ -192,24 +261,32 @@ helperはchecksum、download URL、homepage、artifactとtarget、release asset 
 
 ### 手動レビュー対象
 
-`latest`、`sha256: no_check`、`auto_updates: true`、third-party Tap、または厳格helperが拒否したartifact/dependencyを持つCaskは、次のmetadataを確認して手動経路へ残します。
+通常の一括更新に入れる前に、候補のメタデータを確認します。複数の Cask 名を指定するとまとめて取得できます。定義が候補版に対応することを確認し、`depends_on` の Formula・Cask と、それらがさらに必要とする依存までたどります。Formula は導入済みで `brew --prefix` 配下の `opt` から有効な keg にリンクされていること、Cask は導入済みであることを確認します。
+
+配布物の実際の展開方式と、展開に必要なツールやその依存も確認します。`depends_on` が空でも、たとえば `font-sarasa-gothic` の `.7z` を展開するために `p7zip` が必要になる場合があります。Cask の dry-run や `--skip-cask-deps` だけでは Formula の追加を判断できません。候補版の定義、展開方式、依存の充足を確認できないものは個別確認に回します。
+
+サービス操作やアンインストール時の処理は、候補版に加えて、Caskroom に保存された導入版の定義でも確認します。保存先は `<token>/.metadata/<version>/<timestamp>/Casks/<token>.json` または `.rb` です。古い名前で導入されている場合はその名前のディレクトリを確認します。
+
+導入版の定義が JSON の場合は、同じ Cask ディレクトリの `.metadata/INSTALL_RECEIPT.json` も読み、`source.version` が導入版と一致することを確かめます。保存済み JSON の `artifacts` が欠落または `null` の場合、Homebrew はレシートの `uninstall_artifacts` から処理を補います。このとき `uninstall_artifacts` も空または欠落していると、候補版の定義を参照する場合があるため、個別確認に回します。保存済み JSON に明記された `artifacts: []` では、この補完は行われません。
+
+保存済みの `.rb` を Homebrew が読み込めない場合も、レシートや候補版の定義を使って復旧することがあります。保存済み定義を読み込めることや、更新時に実行される処理を確認できない場合は、個別確認に回します。
+
+導入版や保存済み定義を特定できない、必要なレシートがない・読めない、版が一致しない、または旧版で実行される処理を確定できない場合も、個別確認に回します。レシートを確認する場合は `uninstall_flight_blocks` が明示的に `false` であることを確かめ、`true`・欠落・不明の場合は一括更新から外します。
 
 ```sh
-cask_json="$(brew info --cask --json=v2 <cask>)" &&
-  printf '%s\n' "$cask_json" |
-  jq -e '(.casks[0] // error("cask data is missing"))
-    | {token, version, sha256, auto_updates}'
+brew info --cask --json=v2 raspberry-pi-imager |
+  jq -e '.casks[] | {token, tap, version, sha256, auto_updates, url, container, artifacts, depends_on}'
 ```
 
 - `auto_updates: true`: アプリ自身の更新機構がHomebrew外で動く可能性がある
 - `version: latest`: Homebrewが固定versionを追跡できない
 - `sha256: no_check`: download内容を固定checksumで検証できない
 
-版を管理したいCaskはアプリ側の自動更新も無効にします。`--require-sha`で拒否されたCaskは設定を一時解除してinstallせず、vendor配布物として署名主体、配布URL、release notesを別途レビューします。helperの通常対象へ入れるためにCask定義やmanaged policyを一時的に緩和しません。
+版を管理したいCaskはアプリ側の自動更新も無効にします。`--require-sha`で拒否されたCaskは設定を一時解除してinstallせず、vendor配布物として署名主体、配布URL、release notesを別途レビューします。配布元やインストール方法が変わった場合は、信頼の判断を見直します。
 
 ### Cask の扱いの決め方
 
-エージェントが Cask の更新を手伝うときの規則です。helper で更新できるかの最終判断は `brew-reviewed-cask-upgrade` が行います。この文書には、個別の Cask の扱いや、改名と削除の判定は書きません。
+Cask を棚卸しし、通常更新で扱えるかを判断するための規則です。
 
 - エージェントは、Cask の更新、削除、入れ直し、`brew update` を自分では実行しません。コマンドはユーザーに示して、実行してもらいます。
 - `HOMEBREW_NO_AUTO_UPDATE=1` のため、metadata を新しくするには `brew update` が必要です。`brew update` は、改名された Cask を移行するなど、インストール済みの Cask を変えることがあります。ユーザーにそれを伝えてから実行してもらいます。
@@ -219,9 +296,10 @@ cask_json="$(brew info --cask --json=v2 <cask>)" &&
 
 1. **Caskroom にあるのに JSON に出ない、または tap が空** → 見た出力を添えて「要確認」と報告し、どう扱うかを尋ねます。原因は断定せず、削除や入れ直しを前提にした選択肢は示しません。
 2. **`deprecated` または `disabled` が true** → 記録された後継 (`deprecation_replacement_formula` / `deprecation_replacement_cask`、`disable_replacement_formula` / `disable_replacement_cask`) があればそれを示し、後継に移すか削除するかを尋ねます。
-3. **`auto_updates: true`** → アプリ自身の更新に任せ、そう扱ったことだけを報告します。
-4. **tap が `homebrew/cask` で、`brew outdated --cask --json=v2` に出る** → release notes と公開日時を添えて、`brew-reviewed-cask-upgrade <名前>` を提案します。helper が止まったら、そのメッセージを添えて報告します。cooldown で止まったときは、[Cask の Quick Start](#quick-start-1) の cooldown の扱いに従います (待つか、理由を付けて例外を指定します)。ユーザーが確認で見送ったときは、そこで終わります。それ以外の理由で拒否されたときは、上の「手動レビュー対象」に従って手動でのレビューに回します。
-5. **それ以外** (third-party Tap、`brew outdated` に出ない、など) → 見た出力をそのまま添えて報告します。
+3. **Codex または Claude Code** → 利用者が更新時期を決める対象として示します。
+4. **`auto_updates: true`** → アプリ自身の更新に任せ、そう扱ったことだけを報告します。
+5. **個別確認が必要** → サードパーティ tap、固定バージョンや SHA-256 がない、`pkg`、`installer`、サービスの操作、インストール前後の処理、アンインストール時の script や `launchctl` がある場合、または推移的・展開用の依存に不足や不明点がある場合は、理由を示して一括更新から外します。[手動レビュー対象](#手動レビュー対象)に沿って、候補版と導入版の処理を確認できない場合も同様です。
+6. **公式の通常更新候補** → `homebrew/cask` の固定バージョン・SHA-256 付きで、配布元を信頼しており、通常の `brew outdated` に出るもののうち、規則5の確認を終えたものを [通常更新](#通常更新) の一覧に入れます。一覧に出ないものは、観測結果を示します。
 
 `brew info` か `brew outdated` が失敗したときは、分類せずに「確認できなかった」と報告します。ユーザーが `brew update` を実行していない、または失敗したときは、metadata が古いかもしれないことを報告に書きます。
 
