@@ -247,46 +247,18 @@ def _project_path(registration: object, agent_type: str) -> Path | None:
 
 
 def chezmoi_managed(source: Path) -> set[str]:
-    binary = shutil.which("chezmoi")
-    if binary is None:
-        raise ListError("chezmoi が PATH にありません")
     found: set[str] = set()
-    for os_name in ("linux", "darwin"):
-        found.update(_managed_for_os(binary, source, os_name))
-    return found
-
-
-def _managed_for_os(binary: str, source: Path, os_name: str) -> set[str]:
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        config = root / "chezmoi.toml"
-        config.write_text(f'[data.chezmoi]\nos = "{os_name}"\n', encoding="utf-8")
-        proc = subprocess.run(
-            [
-                binary,
-                "--config",
-                str(config),
-                "--source",
-                str(source),
-                "--destination",
-                str(root / "dest"),
-                "--cache",
-                str(root / "cache"),
-                "--persistent-state",
-                str(root / "state.boltdb"),
-                "--refresh-externals=never",
-                "--no-tty",
-                "managed",
-                "--include=files,symlinks",
-                "--path-style=source-relative",
-            ],
-            check=False,
-            capture_output=True,
-        )
-    if proc.returncode != 0:
-        detail = proc.stderr.decode(errors="replace").strip()
-        raise ListError(detail or f"chezmoi managed に失敗しました ({os_name})")
-    return {line.decode() for line in proc.stdout.splitlines() if line}
+        dest = Path(tmp)
+        for os_name in ("linux", "darwin"):
+            proc = _chezmoi(
+                source,
+                dest,
+                os_name,
+                ["managed", "--include=files,symlinks", "--path-style=source-relative"],
+            )
+            found.update(line.decode() for line in proc.stdout.splitlines() if line)
+    return found
 
 
 def uncovered_targets(root: Path, base: str, head: str) -> list[str]:
