@@ -49,7 +49,10 @@ def chezmoi(source: Path, dest: Path, os_name: str, args: list[str]) -> subproce
         raise SystemExit(2)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        (root / "chezmoi.toml").write_text(f'[data.chezmoi]\nos = "{os_name}"\n', encoding="utf-8")
+        (root / "chezmoi.toml").write_text(
+            f'encryption = "age"\n[data]\ncodexFugu = true\n[data.chezmoi]\nos = "{os_name}"\n',
+            encoding="utf-8",
+        )
         proc = subprocess.run(
             [binary, "--config", str(root / "chezmoi.toml"), "--source", str(source),
              "--destination", str(dest), "--cache", str(root / "cache"),
@@ -98,6 +101,22 @@ def remnants(home: Path) -> list[str]:
     found += [f"{tool}\tcontains\t{under(home, path)}\t{text}" for tool, path, text in CONTAINS if line_has(under(home, path), text)]
     return sorted(found + project_hits(home))
 
+def _bytes_at(root: Path, rev: str, name: str) -> bytes:
+    proc = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{name}"], capture_output=True)
+    return proc.stdout if proc.returncode == 0 else b""
+
+def _lines(proc: subprocess.CompletedProcess[bytes]) -> set[str]:
+    return {line.decode() for line in proc.stdout.splitlines() if line}
+
+def _exact_kept(root: Path, head: str, source: str) -> bool:
+    acc = ""
+    for part in source.split("/")[:-1]:
+        acc = f"{acc}/{part}" if acc else part
+        if part.startswith("exact_") or "_exact_" in part:
+            if subprocess.run(["git", "-C", str(root), "cat-file", "-e", f"{head}:{acc}"], capture_output=True).returncode == 0:
+                return True
+    return False
+
 def gate(root: Path, base: str, head: str) -> list[str]:
     if base == NO_PARENT:
         return []
@@ -107,27 +126,41 @@ def gate(root: Path, base: str, head: str) -> list[str]:
     if not deleted:
         return []
     with tempfile.TemporaryDirectory() as raw:
-        tmp, old, dest, remove = Path(raw), Path(raw) / "old", Path(raw) / "dest", Path(raw) / "remove"
+        tmp = Path(raw)
+        old, new, dest, judge = tmp / "old", tmp / "new", tmp / "dest", tmp / "judge"
         old.mkdir()
+        new.mkdir()
         sh(["tar", "-x", "-C", str(old)], sh(["git", "-C", str(root), "archive", point]).stdout)
-        managed: set[str] = set()
+        sh(["tar", "-x", "-C", str(new)], sh(["git", "-C", str(root), "archive", head]).stdout)
+        judge.mkdir()
+        (judge / ".chezmoiremove").write_bytes(_bytes_at(root, head, ".chezmoiremove"))
+        (judge / ".chezmoiignore").write_bytes(_bytes_at(root, head, ".chezmoiignore"))
+        missing: set[str] = set()
         for os_name in ("linux", "darwin"):
-            out = chezmoi(old, tmp / "managed", os_name, ["managed", "--include=files,symlinks", "--path-style=source-relative"])
-            managed.update(line.decode() for line in out.stdout.splitlines() if line)
-        sources = [path for path in deleted if path in managed]
-        if not sources:
-            return []
-        targets: list[str] = []
-        for source in sources:
-            relative = Path(chezmoi(old, dest, "linux", ["--source-path", "target-path", str(old / source)]).stdout.decode().strip()).relative_to(dest).as_posix()
-            targets.append(relative)
-            (dest / relative).parent.mkdir(parents=True, exist_ok=True)
-            (dest / relative).write_text("x\n", encoding="utf-8")
-        remove.mkdir()
-        shown = subprocess.run(["git", "-C", str(root), "show", f"{head}:.chezmoiremove"], capture_output=True)
-        (remove / ".chezmoiremove").write_bytes(shown.stdout if shown.returncode == 0 else b"")
-        covered = {line[3:] for os_name in ("linux", "darwin") for line in chezmoi(remove, dest, os_name, ["status", "--path-style=relative"]).stdout.decode().splitlines() if len(line) >= 4 and line[1] == "D" and line[2] == " "}
-    return sorted(set(targets) - covered)
+            old_managed = _lines(chezmoi(old, tmp / "m", os_name, ["managed", "--include=files,symlinks", "--path-style=source-relative"]))
+            head_targets = _lines(chezmoi(new, tmp / "h", os_name, ["managed", "--include=files,symlinks", "--path-style=relative"]))
+            probe = tmp / f"probe-{os_name}"
+            probe.mkdir(parents=True)
+            for source in deleted:
+                if source in old_managed:
+                    dst = probe / source
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(old / source, dst)
+            (probe / ".chezmoiignore").write_bytes(_bytes_at(root, head, ".chezmoiignore"))
+            ignored = _lines(chezmoi(probe, dest, os_name, ["ignored"]))
+            required: list[str] = []
+            for source in deleted:
+                if source not in old_managed or _exact_kept(root, head, source):
+                    continue
+                rel = Path(chezmoi(old, dest, os_name, ["--source-path", "target-path", str(old / source)]).stdout.decode().strip()).relative_to(dest).as_posix()
+                if rel in head_targets or rel in ignored:
+                    continue
+                required.append(rel)
+                (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+                (dest / rel).write_text("x\n", encoding="utf-8")
+            covered = {line[3:] for line in chezmoi(judge, dest, os_name, ["status", "--path-style=relative"]).stdout.decode().splitlines() if len(line) >= 4 and line[1] == "D" and line[2] == " "}
+            missing.update(path for path in required if path not in covered)
+    return sorted(missing)
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="残骸の報告と、.chezmoiremove の抜けの検査。ファイルは消さない。")

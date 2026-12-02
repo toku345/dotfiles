@@ -130,6 +130,86 @@ class GateTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
         self.assertEqual(proc.stdout, "missing\t.bashrc\n")
 
+    @needs_chezmoi
+    def test_rename_keeping_the_target_passes(self) -> None:
+        path = self.repo / "dot_bashrc"
+        path.write_text("echo bash\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
+        (self.repo / "dot_bashrc.tmpl").write_text("echo bash\n")
+        head = commit_all(self.repo, "rename")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, "")
+
+    @needs_chezmoi
+    def test_ignored_target_passes_without_chezmoiremove(self) -> None:
+        path = self.repo / "dot_bashrc"
+        path.write_text("echo bash\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
+        ignore = self.repo / ".chezmoiignore"
+        ignore.write_text(ignore.read_text() + "\n.bashrc\n")
+        head = commit_all(self.repo, "ignore on delete")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, "")
+
+    @needs_chezmoi
+    def test_darwin_only_deletion_is_still_missing(self) -> None:
+        path = self.repo / "private_dot_config/ghostty/config"
+        path.parent.mkdir(parents=True)
+        path.write_text("theme\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
+        head = commit_all(self.repo, "delete")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertEqual(proc.stdout, "missing\t.config/ghostty/config\n")
+
+    @needs_chezmoi
+    def test_encrypted_target_drops_age_suffix(self) -> None:
+        path = self.repo / "encrypted_dot_plain.txt.age"
+        path.write_text("age-ciphertext\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
+        head = commit_all(self.repo, "delete")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, "missing\t.plain.txt\n")
+
+    @needs_chezmoi
+    def test_fugu_managed_when_enabled_is_missing(self) -> None:
+        path = self.repo / "private_dot_codex-fugu/config.toml"
+        path.parent.mkdir(parents=True)
+        path.write_text("x\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
+        head = commit_all(self.repo, "delete")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, "missing\t.codex-fugu/config.toml\n")
+
+    @needs_chezmoi
+    def test_exact_directory_child_passes(self) -> None:
+        path = self.repo / "exact_dot_bin/tool"
+        path.parent.mkdir(parents=True)
+        path.write_text("echo\n")
+        (self.repo / "exact_dot_bin/keep").write_text("stay\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
+        head = commit_all(self.repo, "delete child")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, "")
+
+    def test_gate_exits_2_when_base_is_missing(self) -> None:
+        (self.repo / "dot_bashrc").write_text("echo\n")
+        head = commit_all(self.repo, "base")
+        proc = self._gate("0123456789abcdef0123456789abcdef01234567", head)
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertEqual(proc.stdout, "")
+
     def test_zero_base_passes(self) -> None:
         (self.repo / "dot_bashrc").write_text("echo\n")
         commit_all(self.repo, "base")
