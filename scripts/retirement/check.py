@@ -5,13 +5,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 MAX_TEXT_BYTES = 8 * 1024 * 1024
+_NO_PARENT = "0" * 40
+_EDGE = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.")
 
 
 class ListError(Exception):
@@ -105,8 +109,9 @@ def _check(tool_id: str, row: object) -> Check:
         agent_type = _required_text(row, "agent_type", tool_id)
         relative = _required_text(row, "relative", tool_id)
         text = _required_text(row, "text", tool_id)
-        if Path(relative).is_absolute() or "\\" in relative:
-            raise ListError(f"{tool_id}: relative は project からの相対パスです: {relative}")
+        rel = Path(relative)
+        if rel.is_absolute() or ".." in rel.parts or "\\" in relative:
+            raise ListError(f"{tool_id}: relative は project の中の相対パスです: {relative}")
         return Check(kind, "", text, teams, agent_type, relative)
 
     path = _required_text(row, "path", tool_id)
@@ -152,9 +157,23 @@ def _contains_lines(tool_id: str, path: Path, text: str, home: Path, kind: str) 
         return []
     body = _read_text(path)
     for needle in _needles(text, home):
-        if needle in body:
+        if _has_needle(body, needle):
             return [f"{tool_id}\t{kind}\t{path}\t{needle}"]
     return []
+
+
+def _has_needle(body: str, needle: str) -> bool:
+    start = 0
+    size = len(needle)
+    while True:
+        index = body.find(needle, start)
+        if index < 0:
+            return False
+        before = body[index - 1] if index else ""
+        after = body[index + size] if index + size < len(body) else ""
+        if before not in _EDGE and after not in _EDGE:
+            return True
+        start = index + 1
 
 
 def _needles(text: str, home: Path) -> list[str]:
@@ -181,118 +200,135 @@ def _project_lines(tool_id: str, check: Check, home: Path) -> list[str]:
     teams = Path(expand_home(check.teams, home))
     if not teams.is_dir():
         return []
+    children = sorted((path for path in teams.iterdir() if path.is_dir()), key=lambda path: path.name)
+    if not children:
+        return [f"{tool_id}\tmissing_config\t{teams}"]
     lines: list[str] = []
-    for config in sorted(teams.glob("*/config.json")):
-        project = _projects(config, check.agent_type)
-        for root in project:
-            target = root / check.relative
-            lines.extend(_project_target(tool_id, target, check.text, home))
+    for child in children:
+        config = child / "config.json"
+        if not config.is_file():
+            lines.append(f"{tool_id}\tmissing_config\t{child}")
+            continue
+        try:
+            projects = _projects(config, check.agent_type)
+        except json.JSONDecodeError:
+            lines.append(f"{tool_id}\tmissing_config\t{config}")
+            continue
+        for root in projects:
+            lines.extend(
+                _contains_lines(
+                    tool_id,
+                    root / check.relative,
+                    check.text,
+                    home,
+                    "registered_project_contains",
+                )
+            )
     return lines
 
 
 def _projects(config: Path, agent_type: str) -> list[Path]:
-    try:
-        data = json.loads(_read_text(config))
-    except json.JSONDecodeError:
-        return []
+    data = json.loads(_read_text(config))
     agents = data.get("agents") if isinstance(data, dict) else None
-    if not isinstance(agents, list):
+    if not isinstance(agents, dict):
         return []
     found: list[Path] = []
-    for agent in agents:
-        if not isinstance(agent, dict) or agent.get("type") != agent_type:
+    for agent in agents.values():
+        if not isinstance(agent, dict):
             continue
-        project = agent.get("project")
-        if (
-            not isinstance(project, str)
-            or not project
-            or _breaks_line(project)
-            or not Path(project).is_absolute()
-        ):
+        registrations = agent.get("registrations")
+        if not isinstance(registrations, list):
             continue
-        found.append(Path(project))
+        for registration in registrations:
+            project = _project_path(registration, agent_type)
+            if project is not None:
+                found.append(project)
     return found
 
 
-def _project_target(tool_id: str, target: Path, text: str, home: Path) -> list[str]:
-    if target.is_file():
-        return _contains_lines(tool_id, target, text, home, "registered_project_contains")
-    if not target.is_dir():
-        return []
-    lines: list[str] = []
-    for child in sorted(target.iterdir(), key=lambda item: item.name):
-        if child.is_file():
-            lines.extend(_contains_lines(tool_id, child, text, home, "registered_project_contains"))
-    return lines
+def _project_path(registration: object, agent_type: str) -> Path | None:
+    if not isinstance(registration, dict) or registration.get("type") != agent_type:
+        return None
+    project = registration.get("project")
+    if not isinstance(project, str) or not project or _breaks_line(project):
+        return None
+    path = Path(project)
+    if not path.is_absolute() or ".." in path.parts:
+        return None
+    return path
 
 
-def unconditional_ignore_patterns(text: str) -> list[str]:
-    patterns: list[str] = []
-    depth = 0
-    for raw in text.splitlines():
-        line = raw.strip()
-        if "{{" in line:
-            action = _template_action(line)
-            if action == "end":
-                depth = max(0, depth - 1)
-            elif action == "if":
-                depth += 1
-            continue
-        if depth > 0 or not line or line.startswith("#"):
-            continue
-        patterns.append(line)
-    return patterns
+def chezmoi_managed(source: Path) -> set[str]:
+    binary = shutil.which("chezmoi")
+    if binary is None:
+        raise ListError("chezmoi が PATH にありません")
+    found: set[str] = set()
+    for os_name in ("linux", "darwin"):
+        found.update(_managed_for_os(binary, source, os_name))
+    return found
 
 
-def _template_action(line: str) -> str:
-    inside = line.split("{{", 1)[1].lstrip("-").strip()
-    return inside.split(None, 1)[0] if inside else ""
-
-
-def is_ignored(path: str, patterns: list[str]) -> bool:
-    ignored = False
-    for pattern in patterns:
-        negated = pattern.startswith("!")
-        body = pattern[1:] if negated else pattern
-        if _pattern_matches(body, path):
-            ignored = not negated
-    return ignored
-
-
-def _pattern_matches(pattern: str, path: str) -> bool:
-    pattern = pattern.strip().strip("/")
-    if pattern.startswith("/"):
-        pattern = pattern[1:]
-    if pattern.startswith("**/"):
-        return pattern[3:].strip("/") in path.split("/")
-    if "/" not in pattern:
-        return pattern in path.split("/")
-    return path == pattern or path.startswith(pattern + "/")
-
-
-def is_managed_source(path: str, patterns: list[str]) -> bool:
-    if is_ignored(path, patterns):
-        return False
-    first = path.split("/", 1)[0]
-    return not first.startswith(".") or first.startswith(".chezmoi")
+def _managed_for_os(binary: str, source: Path, os_name: str) -> set[str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        config = root / "chezmoi.toml"
+        config.write_text(f'[data.chezmoi]\nos = "{os_name}"\n', encoding="utf-8")
+        proc = subprocess.run(
+            [
+                binary,
+                "--config",
+                str(config),
+                "--source",
+                str(source),
+                "--destination",
+                str(root / "dest"),
+                "--cache",
+                str(root / "cache"),
+                "--persistent-state",
+                str(root / "state.boltdb"),
+                "--refresh-externals=never",
+                "--no-tty",
+                "managed",
+                "--include=files,scripts,symlinks",
+                "--path-style=source-relative",
+            ],
+            check=False,
+            capture_output=True,
+        )
+    if proc.returncode != 0:
+        detail = proc.stderr.decode(errors="replace").strip()
+        raise ListError(detail or f"chezmoi managed に失敗しました ({os_name})")
+    return {line.decode() for line in proc.stdout.splitlines() if line}
 
 
 def deleted_managed_paths(root: Path, base: str, head: str) -> list[str]:
-    if base == "0" * 40:
+    if base == _NO_PARENT:
         return []
-    ignore_path = root / ".chezmoiignore"
-    patterns: list[str] = []
-    if ignore_path.exists():
-        try:
-            patterns = unconditional_ignore_patterns(ignore_path.read_text(encoding="utf-8"))
-        except OSError as err:
-            raise ListError(f".chezmoiignore を読めません: {err}") from err
-    missing = [
-        path
-        for path in _git_deleted(root, base, head)
-        if is_managed_source(path, patterns)
-    ]
-    return sorted(set(missing))
+    deleted = _git_deleted(root, base, head)
+    if not deleted:
+        return []
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / "src"
+        source.mkdir()
+        archive = subprocess.run(
+            ["git", "-C", str(root), "archive", base],
+            check=False,
+            capture_output=True,
+        )
+        if archive.returncode != 0:
+            detail = archive.stderr.decode(errors="replace").strip()
+            raise ListError(_missing_base(detail))
+        extracted = subprocess.run(
+            ["tar", "-x", "-C", str(source)],
+            input=archive.stdout,
+            check=False,
+            capture_output=True,
+        )
+        if extracted.returncode != 0:
+            detail = extracted.stderr.decode(errors="replace").strip()
+            raise ListError(detail or "source の展開に失敗しました")
+        managed = chezmoi_managed(source)
+    return sorted(path for path in deleted if path in managed)
 
 
 def _git_deleted(root: Path, base: str, head: str) -> list[str]:
@@ -302,7 +338,7 @@ def _git_deleted(root: Path, base: str, head: str) -> list[str]:
             "-C",
             str(root),
             "diff",
-            "-M",
+            "--no-renames",
             "--diff-filter=D",
             "-z",
             "--name-only",
@@ -313,8 +349,13 @@ def _git_deleted(root: Path, base: str, head: str) -> list[str]:
     )
     if proc.returncode != 0:
         detail = proc.stderr.decode(errors="replace").strip()
-        raise ListError(detail or "git diff に失敗しました")
+        raise ListError(_missing_base(detail))
     return [part.decode() for part in proc.stdout.split(b"\0") if part]
+
+
+def _missing_base(detail: str) -> str:
+    reason = "削除差分を取れません。base がこの clone に無いと three-dot diff は失敗します"
+    return f"{reason}: {detail}" if detail else reason
 
 
 def missing_entries(deleted: list[str], tools: list[Tool]) -> list[str]:

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Behavior of scripts/retirement/check.py."""
 
 from __future__ import annotations
 
@@ -92,20 +91,34 @@ class RemnantTests(unittest.TestCase):
         teams = skill / "teams/alpha"
         teams.mkdir(parents=True)
         project = self.base / "project"
-        commands = project / ".claude/commands"
-        commands.mkdir(parents=True)
-        (project / ".claude/settings.json").write_text('{"hooks":".agents/skills/agmsg"}\n')
-        (commands / "who.md").write_text("scripts/whoami.sh\n")
+        (project / ".claude").mkdir(parents=True)
+        hook = "skills/agmsg/scripts/check-inbox.sh"
+        (project / ".claude/settings.local.json").write_text(hook + "\n")
+        (project / ".claude/commands").mkdir()
+        (project / ".claude/commands/deploy.md").write_text("Run scripts/whoami.sh from the release toolkit.\n")
+        codex_project = self.base / "codex-project"
+        (codex_project / ".codex").mkdir(parents=True)
+        (codex_project / ".codex/hooks.json").write_text(hook + "\n")
         decoy = self.base / "decoy"
         (decoy / ".claude").mkdir(parents=True)
-        (decoy / ".claude/settings.json").write_text(".agents/skills/agmsg\n")
+        (decoy / ".claude/settings.local.json").write_text(hook + "\n")
+        (decoy / ".codex").mkdir()
+        (decoy / ".codex/hooks.json").write_text(hook + "\n")
         (teams / "config.json").write_text(
             json.dumps(
                 {
-                    "agents": [
-                        {"type": "claude-code", "project": str(project)},
-                        {"type": "codex", "project": str(decoy)},
-                    ]
+                    "agents": {
+                        "cc": {
+                            "registrations": [
+                                {"type": "claude-code", "project": str(project)},
+                            ]
+                        },
+                        "cx": {
+                            "registrations": [
+                                {"type": "codex", "project": str(codex_project)},
+                            ]
+                        },
+                    }
                 }
             )
         )
@@ -145,13 +158,14 @@ class RemnantTests(unittest.TestCase):
             lines,
         )
         self.assertIn(
-            f"agmsg\tregistered_project_contains\t{project / '.claude/settings.json'}\t.agents/skills/agmsg",
+            f"agmsg\tregistered_project_contains\t{project / '.claude/settings.local.json'}\tskills/agmsg/scripts/check-inbox.sh",
             lines,
         )
         self.assertIn(
-            f"agmsg\tregistered_project_contains\t{commands / 'who.md'}\tscripts/whoami.sh",
+            f"agmsg\tregistered_project_contains\t{codex_project / '.codex/hooks.json'}\tskills/agmsg/scripts/check-inbox.sh",
             lines,
         )
+        self.assertNotIn("whoami.sh", first.stdout)
         self.assertNotIn(str(decoy), first.stdout)
         self.assertIn(f"codex-plugin-cc\texists\t{data}", lines)
         self.assertIn(
@@ -164,28 +178,56 @@ class RemnantTests(unittest.TestCase):
         )
         self.assertNotIn("adversarial-reviewer", first.stdout)
 
-    def test_dangling_symlink_and_linked_command_dir_are_remnants(self) -> None:
+    def test_dangling_symlink_is_a_remnant(self) -> None:
         link = self.home / ".claude/commands/agmsg.md"
         link.parent.mkdir(parents=True)
         link.symlink_to(self.base / "missing-target")
-        real = self.base / "real-commands"
-        real.mkdir()
-        (real / "who.md").write_text("scripts/whoami.sh\n")
-        project = self.base / "project"
-        (project / ".claude").mkdir(parents=True)
-        (project / ".claude/commands").symlink_to(real, target_is_directory=True)
-        teams = self.home / ".agents/skills/agmsg/teams/alpha"
-        teams.mkdir(parents=True)
-        (teams / "config.json").write_text(
-            json.dumps({"agents": [{"type": "claude-code", "project": str(project)}]})
-        )
         proc = run_check(self.base, "remnants", "--home", str(self.home), "--list", str(self.list))
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertIn(f"agmsg\texists\t{link}", proc.stdout.splitlines())
-        self.assertIn(
-            f"agmsg\tregistered_project_contains\t{project / '.claude/commands/who.md'}\tscripts/whoami.sh",
-            proc.stdout.splitlines(),
+
+    def test_unrelated_text_is_not_a_remnant(self) -> None:
+        codex = self.home / ".codex"
+        codex.mkdir()
+        (codex / "config.toml").write_text(
+            'writable_roots = ["~/.agents/skills/agmsg/runtime"]\n'
         )
+        plugins = self.home / ".claude/plugins"
+        plugins.mkdir(parents=True)
+        (plugins / "installed_plugins.json").write_text('{"codex@openai-codex-mirror": true}\n')
+        (plugins / "known_marketplaces.json").write_text('{"repo": "openai/codex-plugin-cc-docs"}\n')
+        proc = run_check(self.base, "remnants", "--home", str(self.home), "--list", str(self.list))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(proc.stdout, "")
+
+    def test_missing_team_config_is_reported(self) -> None:
+        beta = self.home / ".agents/skills/agmsg/teams/beta"
+        beta.mkdir(parents=True)
+        proc = run_check(self.base, "remnants", "--home", str(self.home), "--list", str(self.list))
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn(f"agmsg\tmissing_config\t{beta}", proc.stdout.splitlines())
+
+    def test_relative_parent_is_rejected(self) -> None:
+        self.list.write_text(
+            "\n".join(
+                [
+                    "[[tool]]",
+                    'id = "agmsg"',
+                    "issue = 502",
+                    'removed = [".chezmoiscripts/run_after_setup-agmsg.sh"]',
+                    "[[tool.checks]]",
+                    'kind = "registered_project_contains"',
+                    'teams = "~/.agents/skills/agmsg/teams"',
+                    'agent_type = "claude-code"',
+                    'relative = "../outside"',
+                    'text = "skills/agmsg/scripts/check-inbox.sh"',
+                    "",
+                ]
+            )
+        )
+        proc = run_check(self.base, "remnants", "--home", str(self.home), "--list", str(self.list))
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertEqual(proc.stdout, "")
 
     def test_malformed_list_exits_2(self) -> None:
         self.list.write_text("not = toml =\n")
@@ -209,9 +251,13 @@ class RemovedTests(unittest.TestCase):
             "scripts/retirement/check.py": "print('no')\n",
             "foo/__pycache__/x.pyc": "pyc\n",
             "private_dot_config/ghostty/config": "theme\n",
+            "private_dot_config/ghostty/.keep": "\n",
+            "private_dot_config/starship/.chezmoiignore.tmpl": "ignore\n",
             ".chezmoiscripts/run_once_after_setup-example.sh": "echo example\n",
-            ".chezmoiscripts/check-codex-fugu-static-conflicts.sh": "echo fugu\n",
+            ".chezmoiscripts/run_before_check-codex-fugu-static-conflicts.sh": "echo fugu\n",
             "dot_bashrc": "echo bash\n",
+            "private_dot_claude/CLAUDE.md": "claude\n",
+            "private_dot_claude/skills/pr-review/scripts/note.sh": "echo\n",
             "private_dot_claude/not-deleted.txt": "stay\n",
         }
         for name, body in files.items():
@@ -236,9 +282,10 @@ class RemovedTests(unittest.TestCase):
             proc.stdout,
             "\n".join(
                 [
-                    "missing\t.chezmoiscripts/check-codex-fugu-static-conflicts.sh",
                     "missing\t.chezmoiscripts/run_once_after_setup-example.sh",
                     "missing\tdot_bashrc",
+                    "missing\tprivate_dot_claude/CLAUDE.md",
+                    "missing\tprivate_dot_claude/skills/pr-review/scripts/note.sh",
                     "missing\tprivate_dot_config/ghostty/config",
                     "",
                 ]
@@ -256,9 +303,10 @@ class RemovedTests(unittest.TestCase):
 id = "example"
 issue = 1
 removed = [
-  ".chezmoiscripts/check-codex-fugu-static-conflicts.sh",
   ".chezmoiscripts/run_once_after_setup-example.sh",
   "dot_bashrc",
+  "private_dot_claude/CLAUDE.md",
+  "private_dot_claude/skills/pr-review/scripts/note.sh",
   "private_dot_config/ghostty/config",
 ]
 [[tool.checks]]
@@ -291,7 +339,7 @@ path = "~/.example"
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertEqual(proc.stdout, "")
 
-    def test_rename_is_not_a_removal(self) -> None:
+    def test_renamed_managed_path_is_a_removal(self) -> None:
         path = self.repo / "private_dot_config/ghostty/config"
         path.parent.mkdir(parents=True)
         path.write_text("theme\n")
@@ -305,8 +353,8 @@ path = "~/.example"
             "[[tool.checks]]\nkind = \"exists\"\npath = \"~/.placeholder\"\n"
         )
         proc = run_check(self.repo, "removed", base, head, "--list", str(listed))
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
-        self.assertEqual(proc.stdout, "")
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertEqual(proc.stdout, "missing\tprivate_dot_config/ghostty/config\n")
 
     def test_zero_base_passes(self) -> None:
         path = self.repo / "dot_bashrc"
@@ -330,9 +378,13 @@ path = "~/.example"
             "scripts/retirement/check.py",
             "foo/__pycache__/x.pyc",
             "private_dot_config/ghostty/config",
+            "private_dot_config/ghostty/.keep",
+            "private_dot_config/starship/.chezmoiignore.tmpl",
             ".chezmoiscripts/run_once_after_setup-example.sh",
-            ".chezmoiscripts/check-codex-fugu-static-conflicts.sh",
+            ".chezmoiscripts/run_before_check-codex-fugu-static-conflicts.sh",
             "dot_bashrc",
+            "private_dot_claude/CLAUDE.md",
+            "private_dot_claude/skills/pr-review/scripts/note.sh",
         ):
             (self.repo / name).unlink()
 
