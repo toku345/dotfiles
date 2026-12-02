@@ -42,6 +42,16 @@ def init_repo(repo: Path) -> None:
     git(repo, "config", "user.name", "retirement-test")
 
 
+def expect(path: str, oss: tuple[str, ...] = ("darwin", "linux"), fugu: tuple[bool, ...] = (False, True), vpn: tuple[bool, ...] = (False, True)) -> str:
+    lines = [
+        f"missing\t{os_name}\tcodexFugu={str(flag).lower()},vpn_check={str(check).lower()}\t{path}"
+        for os_name in oss
+        for flag in fugu
+        for check in vpn
+    ]
+    return "".join(f"{line}\n" for line in sorted(lines))
+
+
 def commit_all(repo: Path, message: str) -> str:
     git(repo, "add", "-A")
     git(repo, "commit", "-m", message)
@@ -115,7 +125,7 @@ class GateTests(unittest.TestCase):
         head = commit_all(self.repo, "delete")
         proc = self._gate(base, head)
         self.assertEqual(proc.returncode, 1, proc.stderr)
-        self.assertEqual(proc.stdout, "missing\t.bashrc\n")
+        self.assertEqual(proc.stdout, expect(".bashrc", oss=("linux",)))
 
     @needs_chezmoi
     def test_deleted_target_listed_in_chezmoiremove_passes(self) -> None:
@@ -143,7 +153,7 @@ class GateTests(unittest.TestCase):
         base_tip = commit_all(self.repo, "ignore bashrc on main")
         proc = self._gate(base_tip, head)
         self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
-        self.assertEqual(proc.stdout, "missing\t.bashrc\n")
+        self.assertEqual(proc.stdout, expect(".bashrc", oss=("linux",)))
 
     @needs_chezmoi
     def test_rename_keeping_the_target_passes(self) -> None:
@@ -180,7 +190,7 @@ class GateTests(unittest.TestCase):
         head = commit_all(self.repo, "delete")
         proc = self._gate(base, head)
         self.assertEqual(proc.returncode, 1, proc.stderr)
-        self.assertEqual(proc.stdout, "missing\t.config/ghostty/config\n")
+        self.assertEqual(proc.stdout, expect(".config/ghostty/config", oss=("darwin",)))
 
     @needs_chezmoi
     def test_encrypted_target_drops_age_suffix(self) -> None:
@@ -191,7 +201,7 @@ class GateTests(unittest.TestCase):
         head = commit_all(self.repo, "delete")
         proc = self._gate(base, head)
         self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
-        self.assertEqual(proc.stdout, "missing\t.plain.txt\n")
+        self.assertEqual(proc.stdout, expect(".plain.txt"))
 
     @needs_chezmoi
     def test_fugu_managed_when_enabled_is_missing(self) -> None:
@@ -203,7 +213,7 @@ class GateTests(unittest.TestCase):
         head = commit_all(self.repo, "delete")
         proc = self._gate(base, head)
         self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
-        self.assertEqual(proc.stdout, "missing\t.codex-fugu/config.toml\n")
+        self.assertEqual(proc.stdout, expect(".codex-fugu/config.toml", fugu=(True,)))
 
     @needs_chezmoi
     def test_exact_directory_child_passes(self) -> None:
@@ -254,7 +264,7 @@ class GateTests(unittest.TestCase):
         head = commit_all(self.repo, "rename to zsh")
         proc = self._gate(base, head)
         self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
-        self.assertEqual(proc.stdout, "missing\t.bashrc\n")
+        self.assertEqual(proc.stdout, expect(".bashrc", oss=("linux",)))
 
     @needs_chezmoi
     def test_subdirectory_ignore_covers_the_deleted_target(self) -> None:
@@ -284,7 +294,49 @@ class GateTests(unittest.TestCase):
         head = commit_all(self.repo, "delete vpn helper")
         proc = self._gate(base, head)
         self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
-        self.assertEqual(proc.stdout, "missing\t.config/starship/check-vpn.sh\n")
+        self.assertEqual(proc.stdout, expect(".config/starship/check-vpn.sh", oss=("darwin",), vpn=(True,)))
+
+    @needs_chezmoi
+    def test_directory_replaced_by_file_is_missing(self) -> None:
+        nested = self.repo / "private_dot_foo/bar"
+        nested.parent.mkdir()
+        nested.write_text("bar\n")
+        base = commit_all(self.repo, "base")
+        shutil.rmtree(nested.parent)
+        (self.repo / "private_dot_foo").write_text("file\n")
+        head = commit_all(self.repo, "replace directory with file")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, expect(".foo/bar"))
+        alone = self.repo / "dot_alone"
+        alone.write_text("a\n")
+        file_base = commit_all(self.repo, "file")
+        alone.unlink()
+        child = self.repo / "dot_alone/child"
+        child.parent.mkdir()
+        child.write_text("c\n")
+        file_head = commit_all(self.repo, "replace file with directory")
+        proc = self._gate(file_base, file_head)
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, expect(".alone"))
+
+    @needs_chezmoi
+    def test_force_push_uses_merge_base(self) -> None:
+        bashrc = self.repo / "dot_bashrc"
+        bashrc.write_text("echo bash\n")
+        commit_all(self.repo, "root")
+        git(self.repo, "checkout", "-b", "abandoned")
+        (self.repo / "dot_zshrc").write_text("echo zsh\n")
+        before = commit_all(self.repo, "abandoned tip")
+        git(self.repo, "checkout", "main")
+        bashrc.unlink()
+        head = commit_all(self.repo, "rewritten tip")
+        ancestor = subprocess.run(["git", "-C", str(self.repo), "merge-base", "--is-ancestor", before, head], check=False)
+        self.assertEqual(ancestor.returncode, 1)
+        proc = self._gate(before, head)
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, expect(".bashrc", oss=("linux",)))
+        self.assertNotIn(".zshrc", proc.stdout)
 
     def test_ignore_data_keys_are_enabled(self) -> None:
         keys: set[str] = set()
@@ -293,6 +345,6 @@ class GateTests(unittest.TestCase):
                 continue
             keys.update(re.findall(r'index \. "([^"]+)"', path.read_text(encoding="utf-8")))
         source = CHECK.read_text(encoding="utf-8")
-        self.assertTrue(keys)
+        self.assertEqual(keys, {"codexFugu", "vpn_check"})
         for key in keys:
-            self.assertIn(f"{key} = true", source)
+            self.assertIn(f"{key} = {{'true' if", source)

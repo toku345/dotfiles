@@ -42,23 +42,23 @@ def sh(args: list[str], data: bytes | None = None) -> subprocess.CompletedProces
         raise SystemExit(2)
     return proc
 
-CONFIG = """\
-encryption = "age"
-[data]
-codexFugu = true
-vpn_check = true
-[data.chezmoi]
-os = "{os_name}"
-"""
+def _toml(os_name: str, fugu: bool, vpn: bool) -> str:
+    return (
+        'encryption = "age"\n[data]\n'
+        f"codexFugu = {'true' if fugu else 'false'}\n"
+        f"vpn_check = {'true' if vpn else 'false'}\n"
+        "[data.chezmoi]\n"
+        f'os = "{os_name}"\n'
+    )
 
-def chezmoi(source: Path, dest: Path, os_name: str, args: list[str], allow: str = "") -> subprocess.CompletedProcess[bytes]:
+def chezmoi(source: Path, dest: Path, os_name: str, fugu: bool, vpn: bool, args: list[str], allow: str = "") -> subprocess.CompletedProcess[bytes]:
     binary = shutil.which("chezmoi")
     if binary is None:
         sys.stderr.write("chezmoi が PATH にありません\n")
         raise SystemExit(2)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        (root / "chezmoi.toml").write_text(CONFIG.format(os_name=os_name), encoding="utf-8")
+        (root / "chezmoi.toml").write_text(_toml(os_name, fugu, vpn), encoding="utf-8")
         proc = subprocess.run(
             [binary, "--config", str(root / "chezmoi.toml"), "--source", str(source),
              "--destination", str(dest), "--cache", str(root / "cache"),
@@ -112,23 +112,98 @@ def remnants(home: Path) -> list[str]:
     found += [f"{tool}\tcontains\t{under(home, path)}\t{text}" for tool, path, text in CONTAINS if line_has(under(home, path), text)]
     return sorted(found + project_hits(home))
 
-def _managed(source: Path, dest: Path, os_name: str, style: str) -> set[str] | None:
-    proc = chezmoi(source, dest, os_name, ["managed", "--include=files,symlinks", f"--path-style={style}"], allow="inconsistent state")
+def _managed(source: Path, dest: Path, os_name: str, fugu: bool, vpn: bool, style: str) -> set[str] | None:
+    proc = chezmoi(source, dest, os_name, fugu, vpn, ["managed", "--include=files,symlinks", f"--path-style={style}"], allow="inconsistent state")
     if proc.returncode != 0:
         return None
     return {line.decode() for line in proc.stdout.splitlines() if line}
 
-def _removed(source: Path, dest: Path, os_name: str, rel: str) -> bool:
+def _removed(source: Path, dest: Path, os_name: str, fugu: bool, vpn: bool, rel: str) -> bool:
     planted = dest / rel
     planted.parent.mkdir(parents=True, exist_ok=True)
     planted.write_text("x\n", encoding="utf-8")
-    proc = chezmoi(source, dest, os_name, ["status", "--path-style=relative", str(planted)], allow="not managed")
+    proc = chezmoi(source, dest, os_name, fugu, vpn, ["status", "--recursive=false", "--path-style=relative", str(planted)], allow="not managed")
     return any(len(line) >= 4 and line[1] == "D" and line[2] == " " and line[3:] == rel for line in proc.stdout.decode().splitlines())
+
+def _place(old: Path, judge: Path, source: str) -> None:
+    src, dst, parent = old / source, judge / source, judge
+    for part in Path(source).parts[:-1]:
+        parent = parent / part
+        if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+            parent.unlink()
+        if not parent.exists():
+            parent.mkdir()
+    if dst.is_dir() and not dst.is_symlink():
+        shutil.rmtree(dst)
+    elif dst.is_symlink() or dst.exists():
+        dst.unlink()
+    if src.is_dir() and not src.is_symlink():
+        shutil.copytree(src, dst)
+    else:
+        shutil.copy2(src, dst)
+
+def _commit(root: Path, rev: str) -> bool:
+    return subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], capture_output=True).returncode == 0
+
+def _origin_default(root: Path) -> str | None:
+    proc = subprocess.run(["git", "-C", str(root), "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], capture_output=True)
+    if proc.returncode == 0 and _commit(root, proc.stdout.decode().strip()):
+        return proc.stdout.decode().strip()
+    for name in ("origin/main", "origin/master"):
+        if _commit(root, name):
+            return name
+    return None
+
+def _point(root: Path, base: str, head: str) -> str:
+    for rev in (base, head):
+        if not _commit(root, rev):
+            sys.stderr.write(f"{rev} を解決できません\n")
+            raise SystemExit(2)
+    for left in (base, _origin_default(root)):
+        if left is None:
+            continue
+        proc = subprocess.run(["git", "-C", str(root), "merge-base", left, head], capture_output=True)
+        if proc.returncode == 0:
+            return proc.stdout.decode().strip()
+    sys.stderr.write("比較元を解決できません\n")
+    raise SystemExit(2)
+
+def _scan(old: Path, new: Path, dest: Path, tmp: Path, os_name: str, fugu: bool, vpn: bool, deleted: list[str]) -> list[str]:
+    label = f"codexFugu={'true' if fugu else 'false'},vpn_check={'true' if vpn else 'false'}"
+    old_managed = _managed(old, dest, os_name, fugu, vpn, "source-relative")
+    head_targets = _managed(new, dest, os_name, fugu, vpn, "relative")
+    if old_managed is None or head_targets is None:
+        sys.stderr.write("chezmoi managed が inconsistent state を返しました\n")
+        raise SystemExit(2)
+    sources = [source for source in deleted if source in old_managed]
+    if not sources:
+        return []
+    proc = chezmoi(old, dest, os_name, fugu, vpn, ["--source-path", "target-path", *[str(old / source) for source in sources]])
+    targets = [Path(line.decode().strip()).relative_to(dest).as_posix() for line in proc.stdout.splitlines() if line.strip()]
+    pending = [(source, rel) for source, rel in zip(sources, targets, strict=True) if rel not in head_targets]
+    if not pending:
+        return []
+    judge = tmp / f"judge-{os_name}-{int(fugu)}-{int(vpn)}"
+    shutil.copytree(new, judge)
+    for source, _rel in pending:
+        try:
+            _place(old, judge, source)
+        except OSError as err:
+            sys.stderr.write(f"{source}: {err}\n")
+            raise SystemExit(2)
+    restored = _managed(judge, dest, os_name, fugu, vpn, "relative")
+    found: list[str] = []
+    for _source, rel in pending:
+        if restored is not None and rel not in restored:
+            continue
+        if not _removed(new, dest, os_name, fugu, vpn, rel):
+            found.append(f"{os_name}\t{label}\t{rel}")
+    return found
 
 def gate(root: Path, base: str, head: str) -> list[str]:
     if base == NO_PARENT:
         return []
-    point = sh(["git", "-C", str(root), "merge-base", base, head]).stdout.decode().strip()
+    point = _point(root, base, head)
     diff = sh(["git", "-C", str(root), "diff", "--no-renames", "--diff-filter=D", "-z", "--name-only", point, head])
     deleted = [part.decode() for part in diff.stdout.split(b"\0") if part]
     if not deleted:
@@ -140,34 +215,12 @@ def gate(root: Path, base: str, head: str) -> list[str]:
             tree.mkdir()
             sh(["tar", "-x", "-C", str(tree)], sh(["git", "-C", str(root), "archive", rev]).stdout)
         dest.mkdir()
-        missing: set[str] = set()
+        missing: list[str] = []
         for os_name in ("linux", "darwin"):
-            old_managed = _managed(old, dest, os_name, "source-relative")
-            head_targets = _managed(new, dest, os_name, "relative")
-            if old_managed is None or head_targets is None:
-                sys.stderr.write("chezmoi managed が inconsistent state を返しました\n")
-                raise SystemExit(2)
-            sources = [source for source in deleted if source in old_managed]
-            if not sources:
-                continue
-            proc = chezmoi(old, dest, os_name, ["--source-path", "target-path", *[str(old / source) for source in sources]])
-            targets = [Path(line.decode().strip()).relative_to(dest).as_posix() for line in proc.stdout.splitlines() if line.strip()]
-            pending = [(source, rel) for source, rel in zip(sources, targets, strict=True) if rel not in head_targets]
-            if not pending:
-                continue
-            judge = tmp / f"judge-{os_name}"
-            shutil.copytree(new, judge)
-            for source, _rel in pending:
-                dst = judge / source
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(old / source, dst)
-            restored = _managed(judge, dest, os_name, "relative")
-            for _source, rel in pending:
-                if restored is not None and rel not in restored:
-                    continue
-                if not _removed(new, dest, os_name, rel):
-                    missing.add(rel)
-    return sorted(missing)
+            for fugu in (False, True):
+                for vpn in (False, True):
+                    missing.extend(_scan(old, new, dest, tmp, os_name, fugu, vpn, deleted))
+    return sorted(set(missing))
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="残骸の報告と、.chezmoiremove の抜けの検査。ファイルは消さない。")
