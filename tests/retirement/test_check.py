@@ -242,129 +242,67 @@ class RemnantTests(unittest.TestCase):
         self.assertEqual(proc.stdout, "")
 
 
-class RemovedTests(unittest.TestCase):
+class GateTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.repo = Path(tmp.name) / "repo"
         init_repo(self.repo)
         shutil.copy(SHIPPED_IGNORE, self.repo / ".chezmoiignore")
+        (self.repo / ".chezmoiremove").write_text("")
 
-    def _seed(self) -> None:
-        files = {
-            "docs/readme.md": "doc\n",
-            ".github/workflows/ci.yml": "name: x\n",
-            "scripts/retirement/check.py": "print('no')\n",
-            "foo/__pycache__/x.pyc": "pyc\n",
-            "private_dot_config/ghostty/config": "theme\n",
-            "private_dot_config/ghostty/.keep": "\n",
-            "private_dot_config/starship/.chezmoiignore.tmpl": "ignore\n",
-            ".chezmoiscripts/run_once_after_setup-example.sh": "echo example\n",
-            ".chezmoiscripts/run_before_check-codex-fugu-static-conflicts.sh": "echo fugu\n",
-            "dot_bashrc": "echo bash\n",
-            "private_dot_claude/CLAUDE.md": "claude\n",
-            "private_dot_claude/skills/pr-review/scripts/note.sh": "echo\n",
-            "private_dot_claude/not-deleted.txt": "stay\n",
-        }
-        for name, body in files.items():
-            path = self.repo / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(body)
-        self.base_rev = commit_all(self.repo, "base")
+    def _gate(self, base: str, head: str) -> subprocess.CompletedProcess[str]:
+        return run_check(self.repo, "gate", base, head)
 
     @needs_chezmoi
-    def test_unlisted_managed_deletions_fail(self) -> None:
-        self._seed()
-        self._delete_seed_files()
-        head = commit_all(self.repo, "delete")
-        listed = self.repo.parent / "listed.toml"
-        listed.write_text(
-            "[[tool]]\nid = \"placeholder\"\nissue = 1\n"
-            "removed = [\"private_dot_claude/not-deleted.txt\"]\n"
-            "[[tool.checks]]\nkind = \"exists\"\npath = \"~/.placeholder\"\n"
-        )
-        proc = run_check(self.repo, "removed", self.base_rev, head, "--list", str(listed))
-        self.assertEqual(proc.returncode, 1, proc.stderr)
-        self.assertEqual(
-            proc.stdout,
-            "\n".join(
-                [
-                    "missing\t.chezmoiscripts/run_once_after_setup-example.sh",
-                    "missing\tdot_bashrc",
-                    "missing\tprivate_dot_claude/CLAUDE.md",
-                    "missing\tprivate_dot_claude/skills/pr-review/scripts/note.sh",
-                    "missing\tprivate_dot_config/ghostty/config",
-                    "",
-                ]
-            ),
-        )
-
-    @needs_chezmoi
-    def test_listing_the_same_deletions_passes(self) -> None:
-        self._seed()
-        self._delete_seed_files()
-        head = commit_all(self.repo, "delete")
-        listed = self.repo.parent / "listed.toml"
-        listed.write_text(
-            """
-[[tool]]
-id = "example"
-issue = 1
-removed = [
-  ".chezmoiscripts/run_once_after_setup-example.sh",
-  "dot_bashrc",
-  "private_dot_claude/CLAUDE.md",
-  "private_dot_claude/skills/pr-review/scripts/note.sh",
-  "private_dot_config/ghostty/config",
-]
-[[tool.checks]]
-kind = "exists"
-path = "~/.example"
-"""
-        )
-        proc = run_check(self.repo, "removed", self.base_rev, head, "--list", str(listed))
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(proc.stdout, "")
-
-    @needs_chezmoi
-    def test_shipped_list_covers_agmsg_and_codex_plugin_cc(self) -> None:
-        for name in (
-            ".chezmoiscripts/run_after_setup-agmsg.sh",
-            ".chezmoiscripts/run_once_after_setup-codex-plugin.sh",
-            "docs/note.md",
-        ):
-            path = self.repo / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("gone\n")
+    def test_deleted_target_without_chezmoiremove_fails(self) -> None:
+        path = self.repo / "dot_bashrc"
+        path.write_text("echo bash\n")
+        (self.repo / "docs/readme.md").parent.mkdir()
+        (self.repo / "docs/readme.md").write_text("doc\n")
         base = commit_all(self.repo, "base")
-        for name in (
-            ".chezmoiscripts/run_after_setup-agmsg.sh",
-            ".chezmoiscripts/run_once_after_setup-codex-plugin.sh",
-            "docs/note.md",
-        ):
-            (self.repo / name).unlink()
+        path.unlink()
+        (self.repo / "docs/readme.md").unlink()
         head = commit_all(self.repo, "delete")
-        proc = run_check(self.repo, "removed", base, head, "--list", str(SHIPPED_LIST))
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertEqual(proc.stdout, "missing\t.bashrc\n")
+
+    @needs_chezmoi
+    def test_deleted_target_listed_in_chezmoiremove_passes(self) -> None:
+        path = self.repo / "dot_bashrc"
+        path.write_text("echo bash\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
+        (self.repo / ".chezmoiremove").write_text(".bashrc\n")
+        head = commit_all(self.repo, "delete")
+        proc = self._gate(base, head)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertEqual(proc.stdout, "")
 
     @needs_chezmoi
-    def test_renamed_managed_path_is_a_removal(self) -> None:
-        path = self.repo / "private_dot_config/ghostty/config"
-        path.parent.mkdir(parents=True)
-        path.write_text("theme\n")
+    def test_chezmoiremove_glob_covers_the_target(self) -> None:
+        path = self.repo / "dot_bashrc"
+        path.write_text("echo bash\n")
         base = commit_all(self.repo, "base")
-        git(self.repo, "mv", "private_dot_config/ghostty/config", "private_dot_config/ghostty/config.new")
-        head = commit_all(self.repo, "rename")
-        listed = self.repo.parent / "listed.toml"
-        listed.write_text(
-            "[[tool]]\nid = \"placeholder\"\nissue = 1\n"
-            "removed = [\"private_dot_claude/not-deleted.txt\"]\n"
-            "[[tool.checks]]\nkind = \"exists\"\npath = \"~/.placeholder\"\n"
-        )
-        proc = run_check(self.repo, "removed", base, head, "--list", str(listed))
-        self.assertEqual(proc.returncode, 1, proc.stderr)
-        self.assertEqual(proc.stdout, "missing\tprivate_dot_config/ghostty/config\n")
+        path.unlink()
+        (self.repo / ".chezmoiremove").write_text(".bash*\n")
+        head = commit_all(self.repo, "delete")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, "")
+
+    @needs_chezmoi
+    def test_deleted_script_has_no_home_target(self) -> None:
+        path = self.repo / ".chezmoiscripts/run_once_after_setup-example.sh"
+        path.parent.mkdir()
+        path.write_text("echo example\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
+        head = commit_all(self.repo, "delete")
+        proc = self._gate(base, head)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(proc.stdout, "")
 
     @needs_chezmoi
     def test_deletion_managed_at_merge_base_is_missing_when_base_tip_ignores_it(self) -> None:
@@ -378,26 +316,23 @@ path = "~/.example"
         ignore = self.repo / ".chezmoiignore"
         ignore.write_text(ignore.read_text() + "\n.bashrc\n")
         base_tip = commit_all(self.repo, "ignore bashrc on main")
-        listed = self.repo.parent / "listed.toml"
-        listed.write_text(
-            "[[tool]]\nid = \"placeholder\"\nissue = 1\n"
-            "removed = [\"private_dot_claude/not-deleted.txt\"]\n"
-            "[[tool.checks]]\nkind = \"exists\"\npath = \"~/.placeholder\"\n"
-        )
-        proc = run_check(self.repo, "removed", base_tip, head, "--list", str(listed))
+        proc = self._gate(base_tip, head)
         self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
-        self.assertEqual(proc.stdout, "missing\tdot_bashrc\n")
+        self.assertEqual(proc.stdout, "missing\t.bashrc\n")
 
-    def test_removed_exits_2_when_base_is_missing(self) -> None:
-        self._seed()
+    def test_gate_exits_2_when_base_is_missing(self) -> None:
+        (self.repo / "dot_bashrc").write_text("echo\n")
+        head = commit_all(self.repo, "base")
         missing = "0123456789abcdef0123456789abcdef01234567"
-        proc = run_check(self.repo, "removed", missing, self.base_rev, "--list", str(SHIPPED_LIST))
+        proc = self._gate(missing, head)
         self.assertEqual(proc.returncode, 2, proc.stderr)
         self.assertEqual(proc.stdout, "")
 
-    def test_removed_exits_2_when_chezmoi_is_missing(self) -> None:
-        self._seed()
-        self._delete_seed_files()
+    def test_gate_exits_2_when_chezmoi_is_missing(self) -> None:
+        path = self.repo / "dot_bashrc"
+        path.write_text("echo bash\n")
+        base = commit_all(self.repo, "base")
+        path.unlink()
         head = commit_all(self.repo, "delete")
         path_dir = self.repo.parent / "bin"
         path_dir.mkdir()
@@ -408,56 +343,17 @@ path = "~/.example"
             (path_dir / name).symlink_to(binary)
         env = os.environ.copy()
         env["PATH"] = str(path_dir)
-        listed = self.repo.parent / "listed.toml"
-        listed.write_text(
-            "[[tool]]\nid = \"placeholder\"\nissue = 1\n"
-            "removed = [\"private_dot_claude/not-deleted.txt\"]\n"
-            "[[tool.checks]]\nkind = \"exists\"\npath = \"~/.placeholder\"\n"
-        )
-        proc = run_check(
-            self.repo,
-            "removed",
-            self.base_rev,
-            head,
-            "--list",
-            str(listed),
-            env=env,
-        )
+        proc = run_check(self.repo, "gate", base, head, env=env)
         self.assertEqual(proc.returncode, 2, proc.stderr)
         self.assertEqual(proc.stdout, "")
         self.assertIn("chezmoi", proc.stderr)
 
     def test_zero_base_passes(self) -> None:
-        path = self.repo / "dot_bashrc"
-        path.write_text("echo\n")
+        (self.repo / "dot_bashrc").write_text("echo\n")
         commit_all(self.repo, "base")
-        proc = run_check(
-            self.repo,
-            "removed",
-            "0" * 40,
-            "HEAD",
-            "--list",
-            str(SHIPPED_LIST),
-        )
+        proc = self._gate("0" * 40, "HEAD")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout, "")
-
-    def _delete_seed_files(self) -> None:
-        for name in (
-            "docs/readme.md",
-            ".github/workflows/ci.yml",
-            "scripts/retirement/check.py",
-            "foo/__pycache__/x.pyc",
-            "private_dot_config/ghostty/config",
-            "private_dot_config/ghostty/.keep",
-            "private_dot_config/starship/.chezmoiignore.tmpl",
-            ".chezmoiscripts/run_once_after_setup-example.sh",
-            ".chezmoiscripts/run_before_check-codex-fugu-static-conflicts.sh",
-            "dot_bashrc",
-            "private_dot_claude/CLAUDE.md",
-            "private_dot_claude/skills/pr-review/scripts/note.sh",
-        ):
-            (self.repo / name).unlink()
 
 
 if __name__ == "__main__":

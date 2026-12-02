@@ -443,7 +443,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # base...head は merge base が要る。depth 1 では base SHA が無く git diff が失敗する。
+          # gate は merge-base の commit を archive する。depth 1 ではその commit が無く git が失敗する。
           fetch-depth: 0
 
       - name: Set up Python
@@ -461,8 +461,8 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python3 -m unittest discover -s tests/retirement -v
 
-      - name: Require a retirement entry for each removed managed path
+      - name: Require chezmoiremove to cover each removed managed target
         env:
           BASE_SHA: "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}"
           HEAD_SHA: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}"
-        run: python3 scripts/retirement/check.py removed "$BASE_SHA" "$HEAD_SHA"
+        run: python3 scripts/retirement/check.py gate "$BASE_SHA" "$HEAD_SHA"

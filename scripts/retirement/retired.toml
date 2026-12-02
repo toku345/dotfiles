@@ -1,9 +1,6 @@
 [[tool]]
 id = "agmsg"
 issue = 502
-removed = [
-  ".chezmoiscripts/run_after_setup-agmsg.sh",
-]
 
 [[tool.checks]]
 kind = "exists"
@@ -85,9 +82,6 @@ text = "skills/agmsg/scripts/check-inbox.sh"
 [[tool]]
 id = "codex-plugin-cc"
 issue = 513
-removed = [
-  ".chezmoiscripts/run_once_after_setup-codex-plugin.sh",
-]
 
 [[tool.checks]]
 kind = "exists"

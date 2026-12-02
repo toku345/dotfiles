@@ -35,7 +35,6 @@ class Check:
 @dataclass(frozen=True)
 class Tool:
     id: str
-    removed: tuple[str, ...]
     checks: tuple[Check, ...]
 
 
@@ -80,22 +79,11 @@ def _tool(row: object, seen: set[str]) -> Tool:
     if not isinstance(issue, int):
         raise ListError(f"{tool_id}: issue は整数である必要があります")
 
-    removed = row.get("removed")
-    if not isinstance(removed, list):
-        raise ListError(f"{tool_id}: removed は配列である必要があります")
-    paths: list[str] = []
-    for item in removed:
-        if not isinstance(item, str) or not item or item.startswith(("/", "./")) or "\\" in item:
-            raise ListError(f"{tool_id}: removed のパスが source 相対ではありません: {item!r}")
-        if item.endswith("/"):
-            raise ListError(f"{tool_id}: removed はファイルパスです: {item}")
-        paths.append(item)
-
     raw_checks = row.get("checks", [])
     if not isinstance(raw_checks, list):
         raise ListError(f"{tool_id}: checks は配列である必要があります")
     checks = tuple(_check(tool_id, item) for item in raw_checks)
-    return Tool(tool_id, tuple(paths), checks)
+    return Tool(tool_id, checks)
 
 
 def _check(tool_id: str, row: object) -> Check:
@@ -289,7 +277,7 @@ def _managed_for_os(binary: str, source: Path, os_name: str) -> set[str]:
                 "--refresh-externals=never",
                 "--no-tty",
                 "managed",
-                "--include=files,scripts,symlinks",
+                "--include=files,symlinks",
                 "--path-style=source-relative",
             ],
             check=False,
@@ -301,7 +289,7 @@ def _managed_for_os(binary: str, source: Path, os_name: str) -> set[str]:
     return {line.decode() for line in proc.stdout.splitlines() if line}
 
 
-def deleted_managed_paths(root: Path, base: str, head: str) -> list[str]:
+def uncovered_targets(root: Path, base: str, head: str) -> list[str]:
     if base == _NO_PARENT:
         return []
     point = _merge_base(root, base, head)
@@ -309,27 +297,119 @@ def deleted_managed_paths(root: Path, base: str, head: str) -> list[str]:
     if not deleted:
         return []
     with tempfile.TemporaryDirectory() as tmp:
-        source = Path(tmp) / "src"
-        source.mkdir()
-        archive = subprocess.run(
-            ["git", "-C", str(root), "archive", point],
+        old = Path(tmp) / "old"
+        old.mkdir()
+        _extract_archive(root, point, old)
+        managed = chezmoi_managed(old)
+        sources = [path for path in deleted if path in managed]
+        if not sources:
+            return []
+        dest = Path(tmp) / "dest"
+        targets = [_plant_target(old, dest, source) for source in sources]
+        remove_src = Path(tmp) / "remove"
+        remove_src.mkdir()
+        (remove_src / ".chezmoiremove").write_text(
+            _file_at(root, head, ".chezmoiremove"),
+            encoding="utf-8",
+        )
+        covered: set[str] = set()
+        for os_name in ("linux", "darwin"):
+            covered.update(_status_deletions(remove_src, dest, os_name))
+    return sorted(set(targets) - covered)
+
+
+def _extract_archive(root: Path, rev: str, source: Path) -> None:
+    archive = subprocess.run(
+        ["git", "-C", str(root), "archive", rev],
+        check=False,
+        capture_output=True,
+    )
+    if archive.returncode != 0:
+        detail = archive.stderr.decode(errors="replace").strip()
+        raise ListError(_missing_base(detail))
+    extracted = subprocess.run(
+        ["tar", "-x", "-C", str(source)],
+        input=archive.stdout,
+        check=False,
+        capture_output=True,
+    )
+    if extracted.returncode != 0:
+        detail = extracted.stderr.decode(errors="replace").strip()
+        raise ListError(detail or "source の展開に失敗しました")
+
+
+def _file_at(root: Path, rev: str, path: str) -> str:
+    proc = subprocess.run(
+        ["git", "-C", str(root), "show", f"{rev}:{path}"],
+        check=False,
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        return ""
+    return proc.stdout.decode(errors="replace")
+
+
+def _plant_target(source: Path, dest: Path, source_path: str) -> str:
+    proc = _chezmoi(
+        source,
+        dest,
+        "linux",
+        ["--source-path", "target-path", str(source / source_path)],
+    )
+    absolute = Path(proc.stdout.decode().strip())
+    relative = absolute.relative_to(dest).as_posix()
+    planted = dest / relative
+    planted.parent.mkdir(parents=True, exist_ok=True)
+    planted.write_text("x\n", encoding="utf-8")
+    return relative
+
+
+def _status_deletions(source: Path, dest: Path, os_name: str) -> set[str]:
+    proc = _chezmoi(
+        source,
+        dest,
+        os_name,
+        ["status", "--path-style=relative"],
+    )
+    found: set[str] = set()
+    for line in proc.stdout.decode().splitlines():
+        if len(line) >= 4 and line[1] == "D" and line[2] == " ":
+            found.add(line[3:])
+    return found
+
+
+def _chezmoi(source: Path, dest: Path, os_name: str, args: list[str]) -> subprocess.CompletedProcess[bytes]:
+    binary = shutil.which("chezmoi")
+    if binary is None:
+        raise ListError("chezmoi が PATH にありません")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        config = root / "chezmoi.toml"
+        config.write_text(f'[data.chezmoi]\nos = "{os_name}"\n', encoding="utf-8")
+        proc = subprocess.run(
+            [
+                binary,
+                "--config",
+                str(config),
+                "--source",
+                str(source),
+                "--destination",
+                str(dest),
+                "--cache",
+                str(root / "cache"),
+                "--persistent-state",
+                str(root / "state.boltdb"),
+                "--refresh-externals=never",
+                "--no-tty",
+                *args,
+            ],
             check=False,
             capture_output=True,
         )
-        if archive.returncode != 0:
-            detail = archive.stderr.decode(errors="replace").strip()
-            raise ListError(_missing_base(detail))
-        extracted = subprocess.run(
-            ["tar", "-x", "-C", str(source)],
-            input=archive.stdout,
-            check=False,
-            capture_output=True,
-        )
-        if extracted.returncode != 0:
-            detail = extracted.stderr.decode(errors="replace").strip()
-            raise ListError(detail or "source の展開に失敗しました")
-        managed = chezmoi_managed(source)
-    return sorted(path for path in deleted if path in managed)
+    if proc.returncode != 0:
+        detail = proc.stderr.decode(errors="replace").strip()
+        raise ListError(detail or "chezmoi に失敗しました")
+    return proc
 
 
 def _merge_base(root: Path, base: str, head: str) -> str:
@@ -372,11 +452,6 @@ def _missing_base(detail: str) -> str:
     return f"{reason}: {detail}" if detail else reason
 
 
-def missing_entries(deleted: list[str], tools: list[Tool]) -> list[str]:
-    listed = {path for tool in tools for path in tool.removed}
-    return [path for path in deleted if path not in listed]
-
-
 def repo_root(start: Path) -> Path:
     proc = subprocess.run(
         ["git", "-C", str(start), "rev-parse", "--show-toplevel"],
@@ -409,31 +484,29 @@ def _add_list_arg(parser: argparse.ArgumentParser) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "引退リストを読む。remnants は手元の残骸を報告するだけで、ファイルは消さない。"
-            "removed は、消した chezmoi 管理パスがリストに無いと失敗する。"
+            "remnants は chezmoi が置いていない残骸を報告するだけで、ファイルは消さない。"
+            "gate は、消した管理 target が head の .chezmoiremove で消えるかを見る。"
         )
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    remnants = sub.add_parser("remnants", help="手元の残骸を報告する")
+    remnants = sub.add_parser("remnants", help="chezmoi が置いていない残骸を報告する")
     remnants.add_argument("--home", help="調べるホーム。省略時は $HOME")
     _add_list_arg(remnants)
 
-    removed = sub.add_parser("removed", help="消した管理パスがリストにあるか調べる")
-    removed.add_argument("base")
-    removed.add_argument("head")
-    _add_list_arg(removed)
+    gate = sub.add_parser("gate", help=".chezmoiremove が消した管理 target を覆うか調べる")
+    gate.add_argument("base")
+    gate.add_argument("head")
 
     args = parser.parse_args(argv)
     try:
-        tools = load_tools(args.list)
         if args.command == "remnants":
-            lines = collect_remnants(tools, _home(args.home))
+            lines = collect_remnants(load_tools(args.list), _home(args.home))
             code = 1 if lines else 0
         else:
             root = repo_root(Path.cwd())
-            deleted = deleted_managed_paths(root, args.base, args.head)
-            lines = [f"missing\t{path}" for path in missing_entries(deleted, tools)]
+            missing = uncovered_targets(root, args.base, args.head)
+            lines = [f"missing\t{path}" for path in missing]
             code = 1 if lines else 0
     except ListError as err:
         print(err, file=sys.stderr)
