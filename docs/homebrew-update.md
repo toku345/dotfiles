@@ -267,9 +267,11 @@ helperはchecksum、download URL、homepage、artifactとtarget、release asset 
 
 サービス操作やアンインストール時の処理は、候補版に加えて、Caskroom に保存された導入版の定義でも確認します。保存先は `<token>/.metadata/<version>/<timestamp>/Casks/<token>.json` または `.rb` です。古い名前で導入されている場合はその名前のディレクトリを確認します。
 
-導入版の定義が JSON の場合は、同じ Cask ディレクトリの `.metadata/INSTALL_RECEIPT.json` も読み、`source.version` が導入版と一致することを確かめます。Homebrew は保存済み JSON に `artifacts` がない場合、レシートの `uninstall_artifacts` から処理を補うことがあります。JSON だけで処理なしと判断せず、レシートの `uninstall_artifacts` と `uninstall_flight_blocks` も確認します。
+導入版の定義が JSON の場合は、同じ Cask ディレクトリの `.metadata/INSTALL_RECEIPT.json` も読み、`source.version` が導入版と一致することを確かめます。保存済み JSON の `artifacts` が欠落または `null` の場合、Homebrew はレシートの `uninstall_artifacts` から処理を補います。このとき `uninstall_artifacts` も空または欠落していると、候補版の定義を参照する場合があるため、個別確認に回します。保存済み JSON に明記された `artifacts: []` では、この補完は行われません。
 
-導入版や保存済み定義を特定できない、必要なレシートがない・読めない、版が一致しない、または旧版で実行される処理を確定できない場合は個別確認に回します。たとえば JSON に `artifacts` がなくレシートからも処理を確定できない場合や、`uninstall_flight_blocks` が `true` の場合は一括更新から外します。
+保存済みの `.rb` を Homebrew が読み込めない場合も、レシートや候補版の定義を使って復旧することがあります。保存済み定義を読み込めることや、更新時に実行される処理を確認できない場合は、個別確認に回します。
+
+導入版や保存済み定義を特定できない、必要なレシートがない・読めない、版が一致しない、または旧版で実行される処理を確定できない場合も、個別確認に回します。レシートを確認する場合は `uninstall_flight_blocks` が明示的に `false` であることを確かめ、`true`・欠落・不明の場合は一括更新から外します。
 
 ```sh
 brew info --cask --json=v2 raspberry-pi-imager |
@@ -296,8 +298,8 @@ Cask を棚卸しし、通常更新で扱えるかを判断するための規則
 2. **`deprecated` または `disabled` が true** → 記録された後継 (`deprecation_replacement_formula` / `deprecation_replacement_cask`、`disable_replacement_formula` / `disable_replacement_cask`) があればそれを示し、後継に移すか削除するかを尋ねます。
 3. **Codex または Claude Code** → 利用者が更新時期を決める対象として示します。
 4. **`auto_updates: true`** → アプリ自身の更新に任せ、そう扱ったことだけを報告します。
-5. **個別確認が必要** → サードパーティ tap、固定バージョンや SHA-256 がない、`pkg`、`installer`、サービスの操作、インストール前後の処理、アンインストール時の script や `launchctl` がある場合、または推移的・展開用の依存に不足や不明点がある場合は、理由を示して一括更新から外します。
-6. **公式の通常更新候補** → `homebrew/cask` の固定バージョン・SHA-256 付きで、配布元を信頼しており、通常の `brew outdated` に出るものを [通常更新](#通常更新) の一覧に入れます。一覧に出ないものは、観測結果を示します。
+5. **個別確認が必要** → サードパーティ tap、固定バージョンや SHA-256 がない、`pkg`、`installer`、サービスの操作、インストール前後の処理、アンインストール時の script や `launchctl` がある場合、または推移的・展開用の依存に不足や不明点がある場合は、理由を示して一括更新から外します。[手動レビュー対象](#手動レビュー対象)に沿って、候補版と導入版の処理を確認できない場合も同様です。
+6. **公式の通常更新候補** → `homebrew/cask` の固定バージョン・SHA-256 付きで、配布元を信頼しており、通常の `brew outdated` に出るもののうち、規則5の確認を終えたものを [通常更新](#通常更新) の一覧に入れます。一覧に出ないものは、観測結果を示します。
 
 `brew info` か `brew outdated` が失敗したときは、分類せずに「確認できなかった」と報告します。ユーザーが `brew update` を実行していない、または失敗したときは、metadata が古いかもしれないことを報告に書きます。
 
