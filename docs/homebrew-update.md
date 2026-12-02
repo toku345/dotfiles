@@ -284,22 +284,26 @@ brew info --cask --json=v2 raspberry-pi-imager |
 
 ### Cask の扱いの決め方
 
-Cask を棚卸しし、通常更新で扱えるかを判断するための規則です。
+対象の Mac で、このリポジトリのルートから Bash 5 と `jq` を使って棚卸しします。
 
-- エージェントは、Cask の更新、削除、入れ直し、`brew update` を自分では実行しません。コマンドはユーザーに示して、実行してもらいます。
-- `HOMEBREW_NO_AUTO_UPDATE=1` のため、metadata を新しくするには `brew update` が必要です。`brew update` は、改名された Cask を移行するなど、インストール済みの Cask を変えることがあります。ユーザーにそれを伝えてから実行してもらいます。
-- Cask の名前は `find "$(brew --prefix)/Caskroom" -mindepth 1 -maxdepth 1 -type d -exec basename {} \;` で取ります。metadata は `brew info --cask --installed --json=v2` で、更新の有無は `brew outdated --cask --json=v2` で取ります。どちらのコマンドも、定義を読めない Cask を黙って省くことがあるため、名前の一覧には使いません。
+```sh
+bash scripts/homebrew/cask-inventory.sh
+```
 
-各 Cask に次の規則を上から順に当てはめ、最初に当たった扱いにします。
+このコマンドは次の公開 CLI で取得した名前と版を照合します。手動で確認するときも同じコマンドを使えます。
 
-1. **Caskroom にあるのに JSON に出ない、または tap が空** → 見た出力を添えて「要確認」と報告し、どう扱うかを尋ねます。原因は断定せず、削除や入れ直しを前提にした選択肢は示しません。
-2. **`deprecated` または `disabled` が true** → 記録された後継 (`deprecation_replacement_formula` / `deprecation_replacement_cask`、`disable_replacement_formula` / `disable_replacement_cask`) があればそれを示し、後継に移すか削除するかを尋ねます。
-3. **Codex または Claude Code** → 利用者が更新時期を決める対象として示します。
-4. **`auto_updates: true`** → アプリ自身の更新に任せ、そう扱ったことだけを報告します。
-5. **個別確認が必要** → サードパーティ tap、固定バージョンや SHA-256 がない、`pkg`、`installer`、サービスの操作、インストール前後の処理、アンインストール時の script や `launchctl` がある場合、または推移的・展開用の依存に不足や不明点がある場合は、理由を示して一括更新から外します。
-6. **公式の通常更新候補** → `homebrew/cask` の固定バージョン・SHA-256 付きで、配布元を信頼しており、通常の `brew outdated` に出るものを [通常更新](#通常更新) の一覧に入れます。一覧に出ないものは、観測結果を示します。
+```sh
+brew list --cask -1
+brew info --cask --installed --json=v2
+brew outdated --cask --json=v2
+```
 
-`brew info` か `brew outdated` が失敗したときは、分類せずに「確認できなかった」と報告します。ユーザーが `brew update` を実行していない、または失敗したときは、metadata が古いかもしれないことを報告に書きます。
+- `needs_review` は「要確認」です。名前・版・tap に不一致や不足がある、ピン留めされている、サードパーティ tap、固定版や SHA-256 がない、または候補版に `pkg`、インストーラー、サービス操作、前後処理、アンインストールのスクリプトや `launchctl` が見つかった場合です。名前の不一致だけで、削除や再導入が必要とは判断できません。
+- `deprecated_or_disabled` は廃止・無効化です。記録された後継があれば表示します。 `manual_timing` の Codex と Claude Code は本人が更新時期を決めます。 `app_managed` は Cask 定義の `auto_updates: true` を示します。
+- `manual_check_candidate` は「手動確認に進む候補」です。選んだ候補について、[手動レビュー対象](#手動レビュー対象)に沿って配布元、候補版と旧版の処理、推移的・展開用の依存を確認します。確認できないものは一括更新から外します。
+- `not_reported` は、この照会で更新候補が表示されなかった項目です。棚卸しの範囲は、3つのコマンドで観測できた項目までです。
+
+取得に失敗したときは「確認できなかった」と扱います。`brew update` が未実行または失敗した場合は、メタデータが古い可能性があります。`brew update` は改名の移行などを伴う場合があるため、本人が実行します。Cask の更新、削除、再導入も本人が行います。dry-run の前には [`gh` の事前確認](#dry-run-前に-gh-を確認する)を行います。
 
 ## third-party Tap
 
