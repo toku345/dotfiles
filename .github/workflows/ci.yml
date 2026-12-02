@@ -430,3 +430,33 @@ jobs:
         run: |
           test -z "$(find tests/outer_loop_history -type d -name __pycache__ -print)"
           test -z "$(find tests/outer_loop_history -type f -name '*.pyc' -print)"
+
+  retirement:
+    name: Retirement List
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Test the retirement checker
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 -m unittest discover -s tests/retirement -v
+
+      - name: Require a retirement entry for each removed managed path
+        env:
+          BASE_SHA: "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}"
+          HEAD_SHA: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}"
+        run: python3 scripts/retirement/check.py removed "$BASE_SHA" "$HEAD_SHA"
