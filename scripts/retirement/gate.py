@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 import argparse
-import json
-import os
 import shutil
 import subprocess
 import sys
@@ -9,32 +7,6 @@ import tempfile
 from pathlib import Path
 
 NO_PARENT = "0" * 40
-_EDGE = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.")
-
-# chezmoi が置いていない残骸。置いたファイルは .chezmoiremove が消す。
-EXISTS = (
-    ("agmsg", "~/.agents/skills/agmsg"), ("agmsg", "~/.claude/commands/agmsg.md"),
-    ("agmsg", "~/.copilot/skills/agmsg"), ("agmsg", "~/.config/opencode/skills/agmsg"),
-    ("agmsg", "~/.hermes/skills/agmsg"), ("agmsg", "~/.grok/skills/agmsg"),
-    ("agmsg", "~/.agents/agmsg.ps1"), ("agmsg", "~/.agents/agmsg-run.sh"),
-    ("agmsg", "~/.agents/run/sqlite3-shim.cache"),
-    ("codex-plugin-cc", "~/.claude/plugins/data/codex-openai-codex"),
-    ("codex-plugin-cc", "~/.claude/plugins/cache/openai-codex"),
-    ("codex-plugin-cc", "~/.claude/plugins/marketplaces/openai-codex"),
-)
-CONTAINS = (
-    ("agmsg", "~/.codex/config.toml", "/.agents/skills/agmsg/db"),
-    ("agmsg", "~/.codex/config.toml", "/.agents/skills/agmsg/teams"),
-    ("agmsg", "~/.codex/config.toml", "/.agents/skills/agmsg/run"),
-    ("agmsg", "~/.agents/bin/sqlite3", "sqlite3 compatibility shim for agmsg"),
-    ("codex-plugin-cc", "~/.claude/plugins/installed_plugins.json", "codex@openai-codex"),
-    ("codex-plugin-cc", "~/.claude/plugins/known_marketplaces.json", "openai/codex-plugin-cc"),
-)
-PROJECTS = (
-    ("agmsg", "~/.agents/skills/agmsg/teams", "claude-code", ".claude/settings.local.json", "skills/agmsg/scripts/check-inbox.sh"),
-    ("agmsg", "~/.agents/skills/agmsg/teams", "codex", ".codex/hooks.json", "skills/agmsg/scripts/check-inbox.sh"),
-    ("agmsg", "~/.agents/skills/agmsg/teams", "copilot", ".github/hooks/agmsg.json", "skills/agmsg/scripts/check-inbox.sh"),
-)
 
 def sh(args: list[str], data: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
     proc = subprocess.run(args, input=data, capture_output=True)
@@ -239,20 +211,13 @@ def gate(root: Path, base: str, head: str) -> list[str]:
     return sorted(set(missing))
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="残骸の報告と、.chezmoiremove の抜けの検査。ファイルは消さない。")
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("remnants").add_argument("--home")
     note = "指定 ref のテンプレートを評価する。レビュー済みの ref か CI で使う。"
-    gate_cmd = sub.add_parser("gate", help=note, description=note)
-    gate_cmd.add_argument("base")
-    gate_cmd.add_argument("head")
+    parser = argparse.ArgumentParser(description=note)
+    parser.add_argument("base")
+    parser.add_argument("head")
     args = parser.parse_args(argv)
-    if args.command == "remnants":
-        home = Path.home() if args.home is None else Path(args.home).expanduser()
-        lines = remnants(home if home.is_absolute() else Path.cwd() / home)
-    else:
-        top = Path(sh(["git", "-C", str(Path.cwd()), "rev-parse", "--show-toplevel"]).stdout.decode().strip())
-        lines = [f"missing\t{path}" for path in gate(top, args.base, args.head)]
+    top = Path(sh(["git", "-C", str(Path.cwd()), "rev-parse", "--show-toplevel"]).stdout.decode().strip())
+    lines = [f"missing\t{path}" for path in gate(top, args.base, args.head)]
     sys.stdout.write("".join(line + "\n" for line in lines))
     return 1 if lines else 0
 

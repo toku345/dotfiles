@@ -1,0 +1,100 @@
+# chezmoi が置いていない残骸。置いたファイルは .chezmoiremove が消す。
+
+[[exists]]
+tool = "agmsg"
+path = "~/.agents/skills/agmsg"
+
+[[exists]]
+tool = "agmsg"
+path = "~/.claude/commands/agmsg.md"
+
+[[exists]]
+tool = "agmsg"
+path = "~/.copilot/skills/agmsg"
+
+[[exists]]
+tool = "agmsg"
+path = "~/.config/opencode/skills/agmsg"
+
+[[exists]]
+tool = "agmsg"
+path = "~/.hermes/skills/agmsg"
+
+[[exists]]
+tool = "agmsg"
+path = "~/.grok/skills/agmsg"
+
+[[exists]]
+tool = "agmsg"
+path = "~/.agents/agmsg.ps1"
+
+[[exists]]
+tool = "agmsg"
+path = "~/.agents/agmsg-run.sh"
+
+[[exists]]
+tool = "agmsg"
+path = "~/.agents/run/sqlite3-shim.cache"
+
+[[exists]]
+tool = "codex-plugin-cc"
+path = "~/.claude/plugins/data/codex-openai-codex"
+
+[[exists]]
+tool = "codex-plugin-cc"
+path = "~/.claude/plugins/cache/openai-codex"
+
+[[exists]]
+tool = "codex-plugin-cc"
+path = "~/.claude/plugins/marketplaces/openai-codex"
+
+[[contains]]
+tool = "agmsg"
+path = "~/.codex/config.toml"
+text = "/.agents/skills/agmsg/db"
+
+[[contains]]
+tool = "agmsg"
+path = "~/.codex/config.toml"
+text = "/.agents/skills/agmsg/teams"
+
+[[contains]]
+tool = "agmsg"
+path = "~/.codex/config.toml"
+text = "/.agents/skills/agmsg/run"
+
+[[contains]]
+tool = "agmsg"
+path = "~/.agents/bin/sqlite3"
+text = "sqlite3 compatibility shim for agmsg"
+
+[[contains]]
+tool = "codex-plugin-cc"
+path = "~/.claude/plugins/installed_plugins.json"
+text = "codex@openai-codex"
+
+[[contains]]
+tool = "codex-plugin-cc"
+path = "~/.claude/plugins/known_marketplaces.json"
+text = "openai/codex-plugin-cc"
+
+[[hooks]]
+tool = "agmsg"
+teams = "~/.agents/skills/agmsg/teams"
+type = "claude-code"
+file = ".claude/settings.local.json"
+text = "skills/agmsg/scripts/check-inbox.sh"
+
+[[hooks]]
+tool = "agmsg"
+teams = "~/.agents/skills/agmsg/teams"
+type = "codex"
+file = ".codex/hooks.json"
+text = "skills/agmsg/scripts/check-inbox.sh"
+
+[[hooks]]
+tool = "agmsg"
+teams = "~/.agents/skills/agmsg/teams"
+type = "copilot"
+file = ".github/hooks/agmsg.json"
+text = "skills/agmsg/scripts/check-inbox.sh"

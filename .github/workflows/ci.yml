@@ -465,4 +465,4 @@ jobs:
         env:
           BASE_SHA: "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}"
           HEAD_SHA: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}"
-        run: python3 scripts/retirement/check.py gate "$BASE_SHA" "$HEAD_SHA"
+        run: python3 scripts/retirement/gate.py "$BASE_SHA" "$HEAD_SHA"
