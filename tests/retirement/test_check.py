@@ -103,6 +103,21 @@ class RemnantTests(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertTrue(lines[0].startswith(f"{config}: "), lines[0])
 
+    def test_unrelated_text_is_not_a_remnant(self) -> None:
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(base, ignore_errors=True))
+        home = base / "home"
+        codex = home / ".codex"
+        codex.mkdir(parents=True)
+        (codex / "config.toml").write_text('writable_roots = ["~/.agents/skills/agmsg/runtime"]\n')
+        plugins = home / ".claude/plugins"
+        plugins.mkdir(parents=True)
+        (plugins / "installed_plugins.json").write_text('{"codex@openai-codex-mirror": true}\n')
+        (plugins / "known_marketplaces.json").write_text('{"repo": "openai/codex-plugin-cc-docs"}\n')
+        proc = run_check(base, "remnants", "--home", str(home))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(proc.stdout, "")
+
 
 class GateTests(unittest.TestCase):
     def setUp(self) -> None:

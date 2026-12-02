@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 NO_PARENT = "0" * 40
+_EDGE = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.")
 
 # chezmoi が置いていない残骸。置いたファイルは .chezmoiremove が消す。
 EXISTS = (
@@ -75,8 +76,23 @@ def chezmoi(source: Path, dest: Path, os_name: str, fugu: bool, vpn: bool, args:
 def under(home: Path, value: str) -> Path:
     return home / value[2:] if value.startswith("~/") else home if value == "~" else Path(value)
 
+def _bounded(line: str, text: str) -> bool:
+    start = 0
+    size = len(text)
+    while True:
+        index = line.find(text, start)
+        if index < 0:
+            return False
+        before = line[index - 1] if index else ""
+        after = line[index + size] if index + size < len(line) else ""
+        if before not in _EDGE and after not in _EDGE:
+            return True
+        start = index + 1
+
 def line_has(path: Path, text: str) -> bool:
-    return path.is_file() and any(text in line for line in path.read_text(encoding="utf-8", errors="replace").splitlines())
+    if not path.is_file():
+        return False
+    return any(_bounded(line, text) for line in path.read_text(encoding="utf-8", errors="replace").splitlines())
 
 def project_hits(home: Path) -> list[str]:
     found: list[str] = []
