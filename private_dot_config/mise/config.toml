@@ -18,6 +18,10 @@ exec_auto_install = false
 not_found_auto_install = false
 idiomatic_version_file_enable_tools = ["node", "python", "ruby"]
 
+[settings.github]
+# Reuse the existing gh login, including credentials stored in the OS keychain.
+credential_command = 'gh auth token --hostname "$MISE_CREDENTIAL_HOST"'
+
 [tools]
 # Runtimes
 node = "26"
