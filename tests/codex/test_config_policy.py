@@ -292,6 +292,28 @@ class MissingPinTests(unittest.TestCase):
         self.assertEqual(again, output)
         self.assertFalse(again_warnings)
 
+    def test_missing_pin_when_installer_block_splits_parent_and_child(self):
+        source = (
+            "[features]\n"
+            "prevent_idle_sleep = true\n"
+            + self.BLOCK
+            + "[features.context_management]\n"
+            "experimental_mode = false\n"
+        )
+        policy = load_policy(PROJECT / "policy.toml")
+        blocks = merge.marker_blocks(source)
+        output, warnings = merge.merge(source, policy)
+        self.assertFalse(warnings)
+        data = tomllib.loads(output)
+        self.assertIs(data["features"]["apps"], True)
+        self.assertIs(data["features"]["prevent_idle_sleep"], True)
+        self.assertEqual(data["owner"]["payload"]["name"], "kept")
+        self.assertIs(data["features"]["context_management"]["experimental_mode"], True)
+        self.assertEqual(merge.marker_blocks(output), blocks)
+        again, again_warnings = merge.merge(output, policy)
+        self.assertEqual(again, output)
+        self.assertFalse(again_warnings)
+
     def test_missing_nested_table_is_created_outside_the_installer_block(self):
         source = "[features]\napps = true\n\n" + self.BLOCK
         policy = load_policy(PROJECT / "policy.toml")
