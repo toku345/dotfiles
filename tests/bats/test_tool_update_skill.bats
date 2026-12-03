@@ -1,14 +1,12 @@
 #!/usr/bin/env bats
 # shellcheck shell=bash
-# Static checks for the project-scope tool-update skill (#462). The skill is a
-# procedure that points at docs; these tests catch a skill that no longer loads
-# or that cites a file or section which has moved.
+# Static checks for the shared project-scope update skills and their docs.
 
 bats_require_minimum_version 1.5.0
 
 setup() {
-  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SKILL="$REPO_ROOT/.claude/skills/tool-update/SKILL.md"
+  REPO_ROOT="$(cd -P "$BATS_TEST_DIRNAME/../.." && pwd -P)"
+  SKILL="$REPO_ROOT/.agents/skills/tool-update/SKILL.md"
   export REPO_ROOT SKILL
 }
 
@@ -27,17 +25,18 @@ cited_paths() {
   grep -oE '`(docs|tests|private_dot_config|\.claude)/[^` ]+`|`AGENTS\.md`' "$SKILL" | tr -d '`' | sort -u
 }
 
-@test "tool-update skill has the frontmatter Claude Code needs to load it" {
-  run frontmatter "$SKILL"
-  [ "$status" -eq 0 ]
-  grep -Fqx 'name: tool-update' <<<"$output"
-  grep -Eq '^description: .+' <<<"$output"
-  # Only the frontmatter is printed, not the body.
-  # (`! grep` would not fail the test under errexit unless it were the last command.)
-  if grep -Fqx '# tool-update' <<<"$output"; then
-    echo "frontmatter output includes the skill body" >&2
-    return 1
-  fi
+@test "both update skills have valid name and description frontmatter" {
+  local name
+  for name in tool-update homebrew-update; do
+    run frontmatter "$REPO_ROOT/.agents/skills/$name/SKILL.md"
+    [ "$status" -eq 0 ]
+    grep -Fqx "name: $name" <<<"$output"
+    grep -Eq '^description: .+' <<<"$output"
+    if [ "$name" = tool-update ] && grep -Fqx '# tool-update' <<<"$output"; then
+      echo "frontmatter output for $name includes the skill body" >&2
+      return 1
+    fi
+  done
 }
 
 @test "frontmatter check rejects a skill whose closing delimiter is missing" {
@@ -70,6 +69,26 @@ cited_paths() {
   grep -Fq 'When to bypass the cooldown' "$SKILL"
 }
 
-@test "docs/mise.md points agents at the tool-update skill" {
-  grep -Fq '.claude/skills/tool-update/SKILL.md' "$REPO_ROOT/docs/mise.md"
+@test "Claude Code entries resolve to the same checkout's canonical update skills" {
+  local name entry
+  for name in tool-update homebrew-update; do
+    entry="$REPO_ROOT/.claude/skills/$name"
+    [ -L "$entry" ]
+    [ "$(readlink "$entry")" = "../../.agents/skills/$name" ]
+    [ "$(cd -P "$entry" && pwd -P)" = "$REPO_ROOT/.agents/skills/$name" ]
+  done
+}
+
+@test "the Homebrew skill links to its runbook from either entry" {
+  local link='../../../docs/homebrew-update.md' entry directory
+  for entry in .agents .claude; do
+    directory="$REPO_ROOT/$entry/skills/homebrew-update"
+    grep -Fq "]($link)" "$directory/SKILL.md"
+    [ "$directory/$link" -ef "$REPO_ROOT/docs/homebrew-update.md" ]
+  done
+}
+
+@test "both runbooks link to the canonical update skills" {
+  grep -Fq '../.agents/skills/tool-update/SKILL.md' "$REPO_ROOT/docs/mise.md"
+  grep -Fq '../.agents/skills/homebrew-update/SKILL.md' "$REPO_ROOT/docs/homebrew-update.md"
 }
