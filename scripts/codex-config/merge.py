@@ -116,22 +116,16 @@ def _detach_installer_suffix(table: Any) -> list[tuple[Any, Any]] | None:
     return suffix
 
 
-def _assign(table: MutableMapping, key: str, value: Any) -> None:
-    """Add a missing key without leaving it inside an installer block.
-
-    A child table after the block makes tomlkit hide the parent behind a proxy.
-    The opener then sits on one of the proxy's tables, so each of those tables
-    is peeled the same way a single table is.
-    """
+def _assign_outside_installer(table: MutableMapping, key: str, value: Any) -> None:
     from tomlkit.container import OutOfOrderTableProxy
 
     if isinstance(table, OutOfOrderTableProxy):
-        hosts = tuple(table._tables)
+        concrete_tables = tuple(table._tables)
     else:
-        hosts = (table,)
+        concrete_tables = (table,)
     suffixes = []
     if key not in table:
-        suffixes = [(host, _detach_installer_suffix(host)) for host in hosts]
+        suffixes = [(host, _detach_installer_suffix(host)) for host in concrete_tables]
     table[key] = value
     for host, suffix in suffixes:
         if suffix is not None:
@@ -150,14 +144,14 @@ def set_value(document: MutableMapping, path: tuple[str, ...], value: Any) -> No
             if isinstance(target, tomlkit.items.Table) and target.is_super_table():
                 target.add(tomlkit.key(list(path[index:])), copy.deepcopy(value))
                 return
-            _assign(
+            _assign_outside_installer(
                 target,
                 key,
                 tomlkit.inline_table() if isinstance(target, tomlkit.items.InlineTable)
                 else tomlkit.table(),
             )
         target = target[key]
-    _assign(target, path[-1], copy.deepcopy(value))
+    _assign_outside_installer(target, path[-1], copy.deepcopy(value))
 
 
 def root_values_prefix(document: MutableMapping, policy: dict) -> str:
