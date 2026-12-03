@@ -53,6 +53,21 @@ Claude Code の sandbox の中では、mise のネットワーク取得が timeo
 
 cooldown (`minimum_release_age = "48h"`) は bump 時の新規解決にだけ効きます。lock 済みの version の install には効きません。security fix などで待機を省略する場合は、[When to bypass the cooldown](security.md#when-to-bypass-the-cooldown) の条件に該当するときだけ、対象ツールを指定して bump します。通常の dry-run にその version が出ないときだけ `--minimum-release-age 0d` を付けます。
 
+### 設定範囲外の安定版
+
+2つの dry-run が正常に終わったら、設定より新しい系列があるかを補足情報として確認します。候補が空でも確認します。
+
+1. `$SRC/config.toml` の `[tools]` から、数値の系列を指定しているランタイムと `temurin-<数値>` を指定している Java を選びます。`latest` を指定している CLI は対象外です。`$SRC/mise.lock` で同じツール名の項目を探し、`specifiers` に設定値を含む項目が一つだけあることを確かめ、その `version` を使います。
+2. ツールごとに次の照会を実行し、stdout の JSON と stderr を分けて取得します。`TOOL` は系列指定を外したツール名です。Java は `java@temurin` を照会します。`0d` はこの照会で公開直後の版も調べるための指定です。bump 時の cooldown には影響しません。照会には mise の通常の取得キャッシュが使われます。
+
+   ```sh
+   MISE_CONFIG_DIR="$SRC" MISE_PRERELEASES=false mise ls-remote \
+     --json --no-versions-host --strict-metadata --minimum-release-age 0d "$TOOL"
+   ```
+
+3. JSON の配列にある `version` から安定版を選びます。数値系列のランタイムは数値3成分だけの版を採用します。Temurin は `temurin-` に続くドット区切りの数値版を採用し、任意の `+` 付きビルド番号（ドット区切りも可）と任意の末尾 `.LTS` を認めます。開発版やプレリリースは、照会結果に含まれていても除きます。数値成分を比較して最新の安定版を選び、Temurin で本体の版番号が同じ場合はビルド番号を数値比較します。設定の系列指定と同じ成分数だけ、最新安定版の先頭から取り出し、設定系列より大きい場合だけ、ツール名・設定系列・lock 版・最新安定版・移行には設定変更が必要な旨を一行で表示します。
+4. 対応する lock 版が一意に決まらない、照会の終了コードが 0 でない、stderr に WARN または ERROR の行がある、JSON の形式が不正、または安定版を取得できない場合は、そのツールを「未確認」として理由を添えます。他のツールの補足情報と、確認済みの通常候補は引き続き表示します。
+
 ### cooldown の制約
 
 cooldown は mise が持つ公開日で判定されます。この日付は、実際の公開日時と一致しないことがあります (2026-11-12、mise 2026.11.0 で確認)。
