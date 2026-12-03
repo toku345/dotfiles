@@ -116,12 +116,21 @@ def _detach_installer_suffix(table: Any) -> list[tuple[Any, Any]] | None:
     return suffix
 
 
-def _assign(table: MutableMapping, key: str, value: Any) -> None:
-    suffix = _detach_installer_suffix(table) if key not in table else None
+def _assign_outside_installer(table: MutableMapping, key: str, value: Any) -> None:
+    from tomlkit.container import OutOfOrderTableProxy
+
+    if isinstance(table, OutOfOrderTableProxy):
+        concrete_tables = tuple(table._tables)
+    else:
+        concrete_tables = (table,)
+    suffixes = []
+    if key not in table:
+        suffixes = [(host, _detach_installer_suffix(host)) for host in concrete_tables]
     table[key] = value
-    if suffix is not None:
-        for _, item in suffix:
-            table.value.append(None, item)
+    for host, suffix in suffixes:
+        if suffix is not None:
+            for _, item in suffix:
+                host.value.append(None, item)
 
 
 def set_value(document: MutableMapping, path: tuple[str, ...], value: Any) -> None:
@@ -135,14 +144,14 @@ def set_value(document: MutableMapping, path: tuple[str, ...], value: Any) -> No
             if isinstance(target, tomlkit.items.Table) and target.is_super_table():
                 target.add(tomlkit.key(list(path[index:])), copy.deepcopy(value))
                 return
-            _assign(
+            _assign_outside_installer(
                 target,
                 key,
                 tomlkit.inline_table() if isinstance(target, tomlkit.items.InlineTable)
                 else tomlkit.table(),
             )
         target = target[key]
-    _assign(target, path[-1], copy.deepcopy(value))
+    _assign_outside_installer(target, path[-1], copy.deepcopy(value))
 
 
 def root_values_prefix(document: MutableMapping, policy: dict) -> str:
