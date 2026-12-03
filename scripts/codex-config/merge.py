@@ -117,11 +117,26 @@ def _detach_installer_suffix(table: Any) -> list[tuple[Any, Any]] | None:
 
 
 def _assign(table: MutableMapping, key: str, value: Any) -> None:
-    suffix = _detach_installer_suffix(table) if key not in table else None
+    """Add a missing key without leaving it inside an installer block.
+
+    A child table after the block makes tomlkit hide the parent behind a proxy.
+    The opener then sits on one of the proxy's tables, so each of those tables
+    is peeled the same way a single table is.
+    """
+    from tomlkit.container import OutOfOrderTableProxy
+
+    if isinstance(table, OutOfOrderTableProxy):
+        hosts = tuple(table._tables)
+    else:
+        hosts = (table,)
+    suffixes = []
+    if key not in table:
+        suffixes = [(host, _detach_installer_suffix(host)) for host in hosts]
     table[key] = value
-    if suffix is not None:
-        for _, item in suffix:
-            table.value.append(None, item)
+    for host, suffix in suffixes:
+        if suffix is not None:
+            for _, item in suffix:
+                host.value.append(None, item)
 
 
 def set_value(document: MutableMapping, path: tuple[str, ...], value: Any) -> None:
