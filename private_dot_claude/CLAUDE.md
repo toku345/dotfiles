@@ -87,7 +87,7 @@
 `.md` だけの変更は 1・2 を省略できる。ただし次は拡張子にかかわらず control plane として扱い、省略しない (skill `codex-usage` もこの一覧を参照する)。
 
 - `CLAUDE.md` / `AGENTS.md` (agent への指示)
-- `~/.claude/skills/**/SKILL.md` と各リポジトリの `.claude/skills/**/SKILL.md` (skill の定義)
+- `~/.claude/skills/**/SKILL.md`、各リポジトリの `.claude/skills/**/SKILL.md` と `.agents/skills/**/SKILL.md` (skill の定義)
 - `~/.claude/output-styles/**.md` (システムプロンプトを置き換える。headless の `claude -p` にも適用される)
 - `~/.claude/settings.json` と各リポジトリの `.claude/settings.json`。`*.local.json` は端末ごとの設定なので除く
 - 各リポジトリの `.claude/rules/**/*.md` (path-scoped の agent への指示)
