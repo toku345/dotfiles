@@ -39,11 +39,13 @@ git -C "$REPO" diff -- private_dot_config/mise/mise.lock
 bats "$REPO/tests/bats/test_mise_policy.bats"
 ```
 
-dry-run の JSON は、ツールごとに `name`、`lockfile`、`old_versions`、`new_versions` を返します。`lockfile` が `$SRC/mise.lock` を指していることを確認してください。2つの dry-run を「ツールと新しい version の組」で比べると、cooldown を外したときだけ出る組が、待機中の version です。同じツールが両方に出ることがあります。
+候補収集に使う環境で `gh auth status` が成功することを確かめ、2つの dry-run を同じ環境で実行します。sandbox の制限で認証を確認できない場合は、各 CLI の通常の承認手順で再確認し、認証を確認できた環境で収集します。
+
+sandbox 内で upstream への接続がタイムアウトした場合や、sandbox の制限で取得できなかった場合は、通常の承認手順で sandbox 外から候補を取り直します。終了コードが 0 で stderr の警告にだけタイムアウト（`request timed out` など）が出た場合も対象です。切り替え先で `gh auth status` を確認し、同じチェックアウト、mise の実体、引数、環境変数で2つの dry-run を各1回実行します。承認を得られない場合や認証を確認できない場合は、候補を未確認として扱います。
+
+dry-run の JSON は、ツールごとに `name`、`lockfile`、`old_versions`、`new_versions` を返します。各 dry-run の終了コード、JSON、stderr を確認します。終了コードが 0 で JSON を読めて、stderr に WARN や ERROR がない場合に、各要素の `lockfile` が `$SRC/mise.lock` を指し、lock の SHA-256 が収集前と同じことを確認します。いずれかの確認に失敗した場合は、候補を未確認として扱います。2つの結果を「ツールと新しい version の組」で比べると、cooldown を外したときだけ出る組が、待機中の version です。同じツールが両方に出ることがあります。
 
 chezmoi で worktree の内容を確認するときは、`chezmoi --source "$REPO" diff --exclude=scripts ~/.config/mise/mise.lock` のように source を明示します。
-
-Claude Code の sandbox 内で mise のネットワーク取得がタイムアウトした事例があります。ネットワーク取得や `gh` の認証が sandbox の制限で止まった場合は、各 CLI の通常の承認手順に従って再試行します。取得や認証を確認できなければ、候補は未確認として扱います。
 
 差分のレビューでは次を確認します。
 

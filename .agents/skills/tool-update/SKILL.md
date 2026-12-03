@@ -21,17 +21,17 @@ mise で管理するランタイムと CLI を、収集 → 提案 → 実行 �
 ## 前提
 
 - この repo またはその worktree のセッションで実行する。
-- `gh auth status` が成功する (mise は gh の token を使う)。
-- ネットワーク取得や `gh` の認証が sandbox の制限で止まった場合は、各 CLI の通常の承認手順に従って再試行する。取得や認証を確認できなければ、候補は未確認と報告して止まる。
+- 候補収集と同じ環境で `gh auth status` が成功することを確認する。sandbox の制限で認証を確認できない場合は、各 CLI の通常の承認手順で再確認し、認証を確認できた環境で収集する。確認できなければ候補は未確認と報告して止まる。
 
 ## 1. 収集 (書き込みなし)
 
 1. `docs/mise.md` のとおりに `REPO`、`SRC` と環境変数 (`MISE_CONFIG_DIR`、`MISE_USE_VERSIONS_HOST=false`) を決める。以後のコマンドはすべて同じ `REPO` を使い、収集と bump の各 `mise lock` に同じ環境変数をコマンドごとに付ける (export しない)。
 2. `git -C "$REPO" rev-parse HEAD` と、`$SRC/mise.lock` の SHA-256 を控える。
-3. 通常の候補 (cooldown あり) と、cooldown を外した候補 (`--minimum-release-age 0d`) の dry-run を、それぞれ JSON で取得する。stdout と stderr は分けて、両方を残す。
-4. 各要素の `lockfile` が `$SRC/mise.lock` を指すことを確かめる (`~` は home に展開して比べる)。別の場所を指していたら止まる。
-5. 終了コードが 0 でない、JSON として読めない、stderr に WARN または ERROR の行がある、のいずれかなら「候補なし」とせず、未確認として止まって報告する (stderr の該当行を示す)。終了コードが 0 でも、取得の失敗が警告だけで済まされ、JSON が空や一部だけになることがある。
-6. 収集の後、lock の SHA-256 が変わっていないことを確かめる。
+3. 通常の候補 (cooldown あり) と、cooldown を外した候補 (`--minimum-release-age 0d`) の dry-run を、同じ実行環境でそれぞれ JSON で取得する。stdout と stderr は分けて、両方を残す。
+4. sandbox 内で upstream への接続がタイムアウトした場合や、sandbox の制限で取得できなかった場合は、各 CLI の通常の承認手順で sandbox 外から候補を取り直す。タイムアウトが stderr の WARN や ERROR にだけ出て終了コードが 0 の場合も対象とする。切り替え先で `gh auth status` を確認し、同じチェックアウト、mise の実体、引数、環境変数で両方の dry-run を各1回実行する。承認を得られない場合や認証を確認できない場合は候補を未確認と報告して止まる。
+5. 比較に使う各 dry-run の終了コードが 0 でない、JSON として読めない、stderr に WARN または ERROR の行がある、のいずれかなら「候補なし」とせず、未確認として止まって報告する (stderr の該当行を示す)。終了コードが 0 でも、取得の失敗が警告だけで済まされ、JSON が空や一部だけになることがある。
+6. 各要素の `lockfile` が `$SRC/mise.lock` を指すことを確かめる (`~` は home に展開して比べる)。別の場所を指していたら止まる。
+7. 収集の後、lock の SHA-256 が変わっていないことを確かめる。
 
 ## 2. 提案 (ここで止まる)
 
