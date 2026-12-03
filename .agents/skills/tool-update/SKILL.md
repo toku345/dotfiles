@@ -1,6 +1,6 @@
 ---
 name: tool-update
-description: この repo で管理する開発ツール (mise の global tools) の更新候補を集めて提案し、承認された分だけ lock を更新して、PR・apply・install まで進める。「ツールを更新して」「mise の更新候補を見せて」「node を更新したい」などの依頼で使う。Homebrew と Cask は対象外。
+description: この repo で管理する開発ツール (mise の global tools) の更新候補を集めて提案し、承認された分だけ lock を更新して、PR・apply・install まで進める。「mise の更新候補を見せて」「node を更新したい」などの依頼で使う。Homebrew と Cask は対象外。
 ---
 
 # tool-update
@@ -22,7 +22,7 @@ mise で管理するランタイムと CLI を、収集 → 提案 → 実行 �
 
 - この repo またはその worktree のセッションで実行する。
 - `gh auth status` が成功する (mise は gh の token を使う)。
-- Claude Code では、mise のネットワーク取得と `gh` は sandbox の外で実行する必要がある。sandbox の中では timeout になり、候補が取れない。
+- ネットワーク取得や `gh` の認証が sandbox の制限で止まった場合は、各 CLI の通常の承認手順に従って再試行する。取得や認証を確認できなければ、候補は未確認と報告して止まる。
 
 ## 1. 収集 (書き込みなし)
 

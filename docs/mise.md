@@ -15,7 +15,7 @@
 
 ## 更新 (lock の bump)
 
-chezmoi source 側の lock を更新します。`~/.config/mise` を直接編集しないでください。エージェントに頼む場合は、この repo のセッションで `tool-update` skill (`.claude/skills/tool-update/SKILL.md`) を使います。skill はこの節の手順を、収集 → 提案 → 実行の順に、段ごとの承認つきで進めます。
+chezmoi source 側の lock を更新します。`~/.config/mise` を直接編集しないでください。このリポジトリのセッションでエージェントに頼む場合は、Claude Code の `/tool-update` または Codex の `$tool-update` を使います。スキルは、候補の収集と提案を行い、選ばれた更新を段ごとの承認つきで進めます。 [スキルの正本](../.agents/skills/tool-update/SKILL.md)
 
 更新する repo (main の checkout または worktree) の絶対パスを1つ決め、lock の生成、git の差分、chezmoi の操作のすべてで同じパスを使います。`chezmoi source-path` は設定済みの source を返すので、worktree で作業するときは使いません。
 
@@ -43,7 +43,7 @@ dry-run の JSON は、ツールごとに `name`、`lockfile`、`old_versions`�
 
 chezmoi で worktree の内容を確認するときは、`chezmoi --source "$REPO" diff --exclude=scripts ~/.config/mise/mise.lock` のように source を明示します。
 
-Claude Code の sandbox の中では、mise のネットワーク取得が timeout になり、候補を取得できません。sandbox の外で実行します。
+Claude Code の sandbox 内で mise のネットワーク取得がタイムアウトした事例があります。ネットワーク取得や `gh` の認証が sandbox の制限で止まった場合は、各 CLI の通常の承認手順に従って再試行します。取得や認証を確認できなければ、候補は未確認として扱います。
 
 差分のレビューでは次を確認します。
 

@@ -65,7 +65,9 @@ dry-run の前に、Homebrew が参照する PATH または prefix の `opt/gh/b
 
 ### エージェントに Formula 更新を任せる
 
-Codex のリポジトリ内スキル [`homebrew-update`](../.agents/skills/homebrew-update/SKILL.md) を使い、「選んだ Formula の更新も任せたい」と頼めます。対象は公式 `homebrew/core` の Bottle による通常更新です。Cask、[影響の大きい Formula](#高権限cli)、サードパーティ tap、ソースビルドなどの個別確認対象は利用者が実行します。依存として追加・更新されるものにも同じ基準を適用します。
+このリポジトリのセッションでエージェントに頼む場合は、Claude Code の `/homebrew-update` または Codex の `$homebrew-update` を使います。「選んだ Formula の更新も任せたい」と頼めます。 [スキルの正本](../.agents/skills/homebrew-update/SKILL.md)
+
+対象は公式 `homebrew/core` の Bottle による通常更新です。Cask、[影響の大きい Formula](#高権限cli)、サードパーティ tap、ソースビルドなどの個別確認対象は利用者が実行します。依存として追加・更新されるものにも同じ基準を適用します。
 
 1. 利用者が対象マシンで `brew update` を済ませたことを確認します。同じマシンの `brew config` で管理設定が有効なことを確認します。特に `HOMEBREW_NO_AUTO_UPDATE`、`HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK`、`HOMEBREW_VERIFY_ATTESTATIONS` が有効で、`HOMEBREW_NO_VERIFY_ATTESTATIONS` が無効であることを確かめます。[`gh` と認証の事前確認](#dry-run-前に-gh-を確認する) も行い、確認できなければ利用者に案内します。
 2. 上の Formula の例と同じオプションで、選ばれた名前を指定して dry-run します。終了コード、標準出力・標準エラーを確認します。失敗、`pkgconf` の再インストールなど予定外の変更、影響を判断できない警告があれば止めます。インストール済みの状態を控え、実行するマシンとコマンド、対象の旧版と候補版、追加・更新される依存を示します。依存も通常更新の対象に該当するか確認し、判定できない場合は見送ります。利用者の明示承認を待ちます。Homebrew の対話確認やツールの自動承認は、この承認を代替しません。
