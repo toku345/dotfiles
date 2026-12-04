@@ -189,6 +189,9 @@ jobs:
       - name: Check space themes match the space-theme mod
         run: node --test tests/herdr-space-themes.test.cjs
 
+      - name: Check the bottom-tabs layout and its tab mod
+        run: node --test tests/herdr-bottom-tabs.test.cjs
+
   fish-syntax:
     name: Fish Syntax Check
     runs-on: ubuntu-latest
@@ -316,7 +319,7 @@ jobs:
         include:
           - os: ubuntu-latest
             python: "uv-managed"
-          - os: macos-15
+          - os: macos-26
             python: "uv-managed"
           - os: ubuntu-latest
             python: "3.11"
@@ -350,7 +353,7 @@ jobs:
 
   bash5-macos-tests:
     name: Bash 5 macOS Tests
-    runs-on: macos-15
+    runs-on: macos-26
 
     permissions:
       contents: read
