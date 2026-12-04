@@ -18,27 +18,20 @@ import merge
 from config_policy import PolicyError, load_policy
 
 
-FUGU_BLOCK = """# >>> fugu:model_providers.sakana >>>
-[model_providers.sakana]
-name = "Sakana API"
-base_url = "https://api.sakana.ai/v1"
-# <<< fugu:model_providers.sakana <<<
+INSTALLER_BLOCK = """# >>> vendor:model_providers.example >>>
+[model_providers.example]
+name = "Example API"
+base_url = "https://example.invalid/v1"
+# <<< vendor:model_providers.example <<<
 """
 
-FUGU_RUNTIME = """[projects."/tmp/repo"]
+RUNTIME_STATE = """[projects."/tmp/repo"]
 trust_level = "trusted"
 
 [hooks.state."/tmp/repo/.codex/hooks.json:stop:0:0"]
 trusted_hash = "sha256:deadbeef"
 enabled = true
 """
-
-# Static user files shared into the isolated Fugu home: target -> link target.
-FUGU_STATIC_FILES = {
-    ".codex-fugu/AGENTS.md": "../.codex/AGENTS.md",
-    ".codex-fugu/agents": "../.codex/agents",
-    ".codex-fugu/rules/managed.rules": "../../.codex/rules/managed.rules",
-}
 
 
 class MergeTests(unittest.TestCase):
@@ -84,10 +77,10 @@ writable_roots = ["/important"]
                     self.assertEqual(data["model"], "gpt-6.2-sol")
 
     def test_free_values_comments_and_installer_block(self):
-        block = '''# >>> fugu:model_providers.sakana >>>
-[model_providers.sakana]
-name = "Sakana API"
-# <<< fugu:model_providers.sakana <<<
+        block = '''# >>> vendor:model_providers.example >>>
+[model_providers.example]
+name = "Example API"
+# <<< vendor:model_providers.example <<<
 '''
         source = '''# free values include multiline strings and inline tables
 custom = """first [ line
@@ -174,9 +167,9 @@ name = "second"
         with self.assertRaises(PolicyError):
             self.update('[agents.enabled]\ncustom = true\n')
 
-    def test_fugu_keeps_legacy_multi_agent(self):
-        policy = load_policy(PROJECT / "policy-fugu.toml")
-        output, _ = merge.merge('[features]\nmulti_agent = false\n', policy)
+    def test_policy_without_agents_pin_keeps_legacy_multi_agent(self):
+        policy = {"pin": {}, "seed": {}}
+        output, _ = merge.merge("[features]\nmulti_agent = false\n", policy)
         self.assertIs(tomllib.loads(output)["features"]["multi_agent"], False)
 
     def test_no_change_returns_exact_input(self):
@@ -225,12 +218,12 @@ class RootInsertionTests(unittest.TestCase):
         self.policy = load_policy(PROJECT / "policy.toml")
 
     def test_new_root_keys_are_prefixed_above_an_installer_block(self):
-        source = FUGU_BLOCK + "\n" + FUGU_RUNTIME
+        source = INSTALLER_BLOCK + "\n" + RUNTIME_STATE
         output, warnings = merge.merge(source, self.policy)
         self.assertFalse(warnings)
-        self.assertIn(FUGU_BLOCK, output)
+        self.assertIn(INSTALLER_BLOCK, output)
         lines = output.splitlines()
-        opener = lines.index("# >>> fugu:model_providers.sakana >>>")
+        opener = lines.index("# >>> vendor:model_providers.example >>>")
         for key in ('sandbox_mode = "workspace-write"', 'approval_policy = "on-request"'):
             self.assertLess(lines.index(key), opener)
         data = tomllib.loads(output)
@@ -256,21 +249,20 @@ class MissingPinTests(unittest.TestCase):
     )
 
     def test_missing_pin_is_applied_outside_the_installer_block(self):
-        for name in ("policy.toml", "policy-fugu.toml"):
-            policy = load_policy(PROJECT / name)
-            for path, value in policy["pin"].items():
-                with self.subTest(policy=name, key=".".join(path)):
-                    source = self._source_without(policy, path)
-                    self.assertIsNone(self._lookup(tomllib.loads(source), path))
-                    output, warnings = merge.merge(source, policy)
-                    self.assertFalse(warnings)
-                    self.assertTrue(
-                        merge.equal(self._lookup(tomllib.loads(output), path), value)
-                    )
-                    self.assertEqual(merge.marker_blocks(output), [self.BLOCK])
-                    again, again_warnings = merge.merge(output, policy)
-                    self.assertEqual(again, output)
-                    self.assertFalse(again_warnings)
+        policy = load_policy(PROJECT / "policy.toml")
+        for path, value in policy["pin"].items():
+            with self.subTest(key=".".join(path)):
+                source = self._source_without(policy, path)
+                self.assertIsNone(self._lookup(tomllib.loads(source), path))
+                output, warnings = merge.merge(source, policy)
+                self.assertFalse(warnings)
+                self.assertTrue(
+                    merge.equal(self._lookup(tomllib.loads(output), path), value)
+                )
+                self.assertEqual(merge.marker_blocks(output), [self.BLOCK])
+                again, again_warnings = merge.merge(output, policy)
+                self.assertEqual(again, output)
+                self.assertFalse(again_warnings)
 
     def test_missing_pin_stays_between_a_table_block_and_a_comment_block(self):
         source = (
@@ -282,7 +274,7 @@ class MissingPinTests(unittest.TestCase):
             "# note\n"
             "# <<< b <<<\n"
         )
-        policy = load_policy(PROJECT / "policy-fugu.toml")
+        policy = {"pin": {("features", "fast_mode"): False}, "seed": {}}
         blocks = merge.marker_blocks(source)
         output, warnings = merge.merge(source, policy)
         self.assertFalse(warnings)
@@ -359,117 +351,7 @@ class MissingPinTests(unittest.TestCase):
         return current
 
 
-class FuguPolicyTests(unittest.TestCase):
-    def setUp(self):
-        self.policy = load_policy(PROJECT / "policy-fugu.toml")
-
-    def update(self, source):
-        result, warnings = merge.merge(source, self.policy)
-        return result, tomllib.loads(result), warnings
-
-    def test_new_home_gets_the_managed_defaults(self):
-        output, data, warnings = self.update("")
-        self.assertEqual(
-            output,
-            'plan_mode_reasoning_effort = "xhigh"\n'
-            'check_for_update_on_startup = false\n'
-            'approval_policy = "on-request"\n'
-            'approvals_reviewer = "auto_review"\n'
-            "\n[features]\nfast_mode = false\n",
-        )
-        self.assertEqual(
-            data,
-            {
-                "plan_mode_reasoning_effort": "xhigh",
-                "check_for_update_on_startup": False,
-                "approval_policy": "on-request",
-                "approvals_reviewer": "auto_review",
-                "features": {"fast_mode": False},
-            },
-        )
-        self.assertFalse(warnings)
-
-    def test_pin_is_placed_above_the_installer_block(self):
-        output, data, warnings = self.update(FUGU_BLOCK)
-        self.assertIn(FUGU_BLOCK, output)
-        lines = output.splitlines()
-        self.assertLess(
-            lines.index('plan_mode_reasoning_effort = "xhigh"'),
-            lines.index("# >>> fugu:model_providers.sakana >>>"),
-        )
-        self.assertEqual(
-            set(data),
-            {
-                "plan_mode_reasoning_effort",
-                "check_for_update_on_startup",
-                "approval_policy",
-                "approvals_reviewer",
-                "features",
-                "model_providers",
-            },
-        )
-        self.assertFalse(warnings)
-
-    def test_pins_reassert_stored_values(self):
-        _, data, warnings = self.update(
-            'plan_mode_reasoning_effort = "medium"\n'
-            "check_for_update_on_startup = true\n"
-            'approval_policy = "never"\n'
-            'approvals_reviewer = "user"\n'
-            "\n[features]\nfast_mode = true\n"
-            "\n[tui]\nstatus_line_use_colors = true\n"
-        )
-        self.assertEqual(data["plan_mode_reasoning_effort"], "xhigh")
-        self.assertIs(data["check_for_update_on_startup"], False)
-        self.assertEqual(data["approval_policy"], "on-request")
-        self.assertEqual(data["approvals_reviewer"], "auto_review")
-        self.assertIs(data["features"]["fast_mode"], False)
-        self.assertIs(data["tui"]["status_line_use_colors"], True)
-        # Pins re-assert silently; only seed divergence is reported.
-        self.assertFalse(warnings)
-
-    def test_runtime_state_is_preserved(self):
-        output, data, _ = self.update(FUGU_BLOCK + "\n" + FUGU_RUNTIME)
-        self.assertIn(FUGU_BLOCK, output)
-        self.assertEqual(data["projects"]["/tmp/repo"]["trust_level"], "trusted")
-        self.assertIs(
-            data["hooks"]["state"]["/tmp/repo/.codex/hooks.json:stop:0:0"]["enabled"], True
-        )
-
-    def test_converges_and_does_not_import_vanilla_pins(self):
-        first, data, _ = self.update(FUGU_BLOCK + "\n" + FUGU_RUNTIME)
-        second, warnings = merge.merge(first, self.policy)
-        self.assertEqual(first, second)
-        self.assertFalse(warnings)
-        self.assertEqual(data["features"], {"fast_mode": False})
-        for absent in ("sandbox_mode", "tui"):
-            self.assertNotIn(absent, data)
-
-
-class PolicySelectionTests(unittest.TestCase):
-    def test_default_policy(self):
-        self.assertEqual(merge.select_policy([]), "policy.toml")
-
-    def test_explicit_policy(self):
-        self.assertEqual(merge.select_policy(["--policy", "policy-fugu.toml"]), "policy-fugu.toml")
-
-    def test_rejects_unsafe_or_unknown_arguments(self):
-        cases = (
-            ["extra"],
-            ["--policy"],
-            ["--policy", "../policy.toml"],
-            ["--policy", "/etc/policy.toml"],
-            ["--policy", "policy.txt"],
-            ["--policy", "policy.toml", "extra"],
-        )
-        for argv in cases:
-            with self.subTest(argv=argv), self.assertRaises(PolicyError):
-                merge.select_policy(argv)
-
-    def test_rejects_a_missing_policy_file(self):
-        with self.assertRaisesRegex(PolicyError, "not found"):
-            merge.select_policy(["--policy", "policy-missing.toml"])
-
+class PolicyLoadTests(unittest.TestCase):
     def test_policy_may_leave_one_table_empty(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "policy.toml"
@@ -504,29 +386,14 @@ class CommandTests(unittest.TestCase):
         self.source = self.base / "source"
         self.project = self.source / "scripts" / "codex-config"
         shutil.copytree(PROJECT, self.project, ignore=shutil.ignore_patterns("__pycache__", ".venv"))
-        # Copy both Codex trees wholesale so the modifiers, the static user
-        # files and their symlink sources all come from the real source tree.
-        for directory in ("private_dot_codex", "private_dot_codex-fugu"):
-            shutil.copytree(
-                ROOT / directory,
-                self.source / directory,
-                ignore=shutil.ignore_patterns("__pycache__", ".venv"),
-            )
-        scripts = self.source / ".chezmoiscripts"
-        scripts.mkdir()
-        shutil.copy2(
-            ROOT
-            / ".chezmoiscripts"
-            / "run_before_check-codex-fugu-static-conflicts.sh",
-            scripts / "run_before_check-codex-fugu-static-conflicts.sh",
+        shutil.copytree(
+            ROOT / "private_dot_codex",
+            self.source / "private_dot_codex",
+            ignore=shutil.ignore_patterns("__pycache__", ".venv"),
         )
         self.wrapper = self.source / "private_dot_codex" / "modify_private_config.toml"
-        self.fugu_wrapper = (
-            self.source / "private_dot_codex-fugu" / "modify_private_config.toml"
-        )
-        # The real ignore file carries the codexFugu opt-in gate; the temp
-        # source only holds the two Codex trees and the shared scripts.
         shutil.copy2(ROOT / ".chezmoiignore", self.source / ".chezmoiignore")
+        shutil.copy2(ROOT / ".chezmoiremove", self.source / ".chezmoiremove")
         self.home = self.base / "home"
         self.home.mkdir()
         self.env = os.environ.copy()
@@ -550,12 +417,6 @@ class CommandTests(unittest.TestCase):
         env = self.env.copy()
         env["CHEZMOI_SOURCE_DIR"] = str(self.source)
         return subprocess.run(["/bin/sh", str(self.wrapper)], input=source, text=True,
-                              capture_output=True, env=env, cwd=self.base)
-
-    def fugu_wrapper_run(self, source):
-        env = self.env.copy()
-        env["CHEZMOI_SOURCE_DIR"] = str(self.source)
-        return subprocess.run(["/bin/sh", str(self.fugu_wrapper)], input=source, text=True,
                               capture_output=True, env=env, cwd=self.base)
 
     def chezmoi_run(self, config, destination, state, *args):
@@ -602,168 +463,45 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, "")
 
-    def test_fugu_wrapper_selects_its_own_policy(self):
-        result = self.fugu_wrapper_run(FUGU_BLOCK)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('plan_mode_reasoning_effort = "xhigh"', result.stdout)
-        self.assertIn("# <<< fugu:model_providers.sakana <<<", result.stdout)
-        self.assertNotIn("sandbox_mode", result.stdout)
-        self.assertEqual(
-            tomllib.loads(result.stdout)["model_providers"]["sakana"]["name"], "Sakana API"
+    def test_merge_rejects_arguments(self):
+        env = self.env.copy()
+        result = subprocess.run(
+            [sys.executable, "-B", str(self.project / "merge.py"), "--policy", "policy.toml"],
+            input="",
+            text=True,
+            capture_output=True,
+            env=env,
+            cwd=self.base,
         )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("unsupported arguments", result.stderr)
 
-    def test_fugu_gate_off_leaves_the_isolated_home_alone(self):
-        config = self.base / "gate-off.toml"
-        config.write_text("")
-        result = self.chezmoi_run(config, self.home, self.base / "gate-off.db", "apply")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.home / ".codex" / "config.toml").exists())
-        self.assertFalse((self.home / ".codex-fugu").exists())
-
-    def test_fugu_gate_on_manages_the_base_config(self):
-        config = self.base / "gate-on.toml"
-        config.write_text("[data]\ncodexFugu = true\n")
-        home = self.base / "fugu-home"
-        home.mkdir()
-        state = self.base / "gate-on.db"
-
-        def call(*args):
-            return self.chezmoi_run(config, home, state, *args)
-
-        result = call("apply")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        fugu_dir = home / ".codex-fugu"
-        live = fugu_dir / "config.toml"
-        self.assertEqual(fugu_dir.stat().st_mode & 0o777, 0o700)
-        self.assertEqual(live.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(
-            tomllib.loads(live.read_text()),
-            {
-                "plan_mode_reasoning_effort": "xhigh",
-                "check_for_update_on_startup": False,
-                "approval_policy": "on-request",
-                "approvals_reviewer": "auto_review",
-                "features": {"fast_mode": False},
-            },
-        )
-        self.assertTrue((home / ".codex" / "config.toml").exists())
-        diff = call("diff")
-        self.assertEqual(diff.returncode, 0, diff.stderr)
-        self.assertEqual(diff.stdout, "")
-        self.assertEqual(call("status").stdout, "")
-
-        # The installer-owned block and Codex runtime state survive, and the
-        # pin is written above the block.
-        live.write_text(FUGU_BLOCK + "\n" + FUGU_RUNTIME)
-        result = call("apply")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        content = live.read_text()
-        self.assertTrue(content.startswith('plan_mode_reasoning_effort = "xhigh"'))
-        self.assertIn(FUGU_BLOCK, content)
-        self.assertIn('trust_level = "trusted"', content)
-        self.assertIn('trusted_hash = "sha256:deadbeef"', content)
-        self.assertEqual(live.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(call("status").stdout, "")
-
-    def test_fugu_static_user_files_are_shared_by_symlink(self):
-        config = self.base / "fugu-static.toml"
-        config.write_text("[data]\ncodexFugu = true\n")
-        home = self.base / "static-home"
-        home.mkdir()
-        fugu_dir = home / ".codex-fugu"
-        fugu_dir.mkdir(mode=0o700)
-        (fugu_dir / "config.toml").write_text(FUGU_BLOCK)
-        state = self.base / "static.db"
-
-        def call(*args):
-            return self.chezmoi_run(config, home, state, *args)
-
-        result = call("apply")
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-        for relative, target in FUGU_STATIC_FILES.items():
-            path = home / relative
-            self.assertTrue(path.is_symlink(), f"{relative} must be a symlink")
-            self.assertEqual(os.readlink(path), target)
-            self.assertTrue(path.exists(), f"{relative} must resolve")
-            self.assertEqual(
-                path.resolve(),
-                (home / ".codex" / Path(relative).relative_to(".codex-fugu")).resolve(),
-            )
-
-        self.assertEqual(fugu_dir.stat().st_mode & 0o777, 0o700)
-        self.assertEqual((fugu_dir / "rules").stat().st_mode & 0o777, 0o755)
-        shared_rules = fugu_dir / "rules" / "managed.rules"
-        self.assertEqual(shared_rules.stat().st_mode & 0o777, 0o644)
-        self.assertEqual(
-            shared_rules.read_text(),
-            (home / ".codex" / "rules" / "managed.rules").read_text(),
-        )
-        # The Phase 4 pin and the static files converge in the same apply.
-        live_config = (fugu_dir / "config.toml").read_text()
-        self.assertTrue(live_config.startswith('plan_mode_reasoning_effort = "xhigh"'))
-        self.assertIn(FUGU_BLOCK, live_config)
-
-        diff = call("diff", "--recursive", str(fugu_dir))
-        self.assertEqual(diff.returncode, 0, diff.stderr)
-        self.assertEqual(diff.stdout, "")
-        self.assertEqual(call("status", str(fugu_dir)).stdout, "")
-        before = {relative: os.readlink(home / relative) for relative in FUGU_STATIC_FILES}
-        self.assertEqual(call("apply").returncode, 0)
-        after = {relative: os.readlink(home / relative) for relative in FUGU_STATIC_FILES}
-        self.assertEqual(after, before)
-        self.assertEqual(call("status", str(fugu_dir)).stdout, "")
-
-    def test_fugu_static_user_file_conflicts_fail_closed(self):
-        config = self.base / "fugu-static-conflict.toml"
-        config.write_text("[data]\ncodexFugu = true\n")
-        home = self.base / "static-conflict-home"
-        home.mkdir()
-        fugu_dir = home / ".codex-fugu"
-        fugu_dir.mkdir(mode=0o700)
-        agents = fugu_dir / "agents"
-        agents.mkdir()
-        (agents / "legacy.md").write_text("legacy agent\n")
-        (fugu_dir / "AGENTS.md").write_text("legacy global instructions\n")
-        rules = fugu_dir / "rules"
-        rules.mkdir()
-        (rules / "managed.rules").write_text("legacy managed rules\n")
-        state = self.base / "static-conflict.db"
-
-        result = self.chezmoi_run(config, home, state, "apply")
-        self.assertNotEqual(
-            result.returncode,
-            0,
-            f"pre-existing targets must not be replaced: {result.stdout} {result.stderr}",
-        )
-        self.assertIn("refusing to replace existing non-symlink target", result.stderr)
-        self.assertEqual((agents / "legacy.md").read_text(), "legacy agent\n")
-        self.assertEqual(
-            (fugu_dir / "AGENTS.md").read_text(),
-            "legacy global instructions\n",
-        )
-        self.assertEqual(
-            (rules / "managed.rules").read_text(),
-            "legacy managed rules\n",
-        )
-
-    def test_fugu_static_user_files_stay_ignored_when_gate_is_off(self):
-        config = self.base / "fugu-static-off.toml"
-        config.write_text("")
-        home = self.base / "static-off-home"
-        home.mkdir()
-        fugu_dir = home / ".codex-fugu"
-        fugu_dir.mkdir(mode=0o700)
-        (fugu_dir / "AGENTS.md").write_text("legacy global instructions\n")
-        result = self.chezmoi_run(config, home, self.base / "static-off.db", "apply")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            (fugu_dir / "AGENTS.md").read_text(),
-            "legacy global instructions\n",
-        )
-        self.assertFalse((fugu_dir / "config.toml").exists())
-        for relative in FUGU_STATIC_FILES:
-            self.assertFalse((home / relative).is_symlink(), f"{relative} must not be a symlink")
+    def test_retired_fugu_targets_stay_absent(self):
+        cases = {
+            "unset": "",
+            "false": "[data]\ncodexFugu = false\n",
+            "true": "[data]\ncodexFugu = true\n",
+        }
+        for name, body in cases.items():
+            with self.subTest(name=name):
+                config = self.base / f"retired-{name}.toml"
+                config.write_text(body)
+                home = self.base / f"retired-{name}"
+                home.mkdir()
+                kept = home / ".codex-fugu"
+                kept.mkdir(mode=0o700)
+                (kept / "history.jsonl").write_text("keep\n")
+                wrapper = home / ".local" / "bin" / "codex-fugu"
+                wrapper.parent.mkdir(parents=True)
+                wrapper.write_text("#!/bin/sh\nexit 0\n")
+                result = self.chezmoi_run(
+                    config, home, self.base / f"retired-{name}.db", "apply"
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(wrapper.exists())
+                self.assertEqual((kept / "history.jsonl").read_text(), "keep\n")
+                self.assertTrue((home / ".codex" / "config.toml").exists())
 
     def test_chezmoi_lifecycle(self):
         # The real chezmoi invocation must provide the modifier's source directory.

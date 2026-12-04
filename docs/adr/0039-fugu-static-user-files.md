@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted (2026-09-27). Extends [ADR 0038](0038-fugu-home-config-policy.md).
+Superseded (2026-12-04). symlink 共有は codex-fugu の廃止とともに外した。`~/.codex-fugu` に `AGENTS.md`、`agents`、`rules/managed.rules` が残っている場合は、リンクだけを外す。末尾に `/` を付けない。リンク先の `~/.codex` は消さない。手順は [docs/codex.md](../codex.md#codex-fugu-の廃止) を参照する。以下は当時の判断である。
+
+Previously: Accepted (2026-09-27). Extends [ADR 0038](0038-fugu-home-config-policy.md).
 
 ## Context
 

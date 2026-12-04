@@ -10,7 +10,7 @@ setup() {
   cd "$BATS_TEST_TMPDIR" || return 1
   mkdir -p .chezmoiscripts dot_local/bin dot_local/lib dot_git-template/hooks \
     tests/bats/bin .claude/hooks .codex/hooks private_dot_claude/skills private_dot_codex \
-    private_dot_codex-fugu scripts/codex-config scripts/hooks
+    scripts/codex-config scripts/hooks
 }
 
 @test "CI inventory: lint all hook and helper files, including unchanged and shebang-less files" {
