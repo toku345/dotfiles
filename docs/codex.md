@@ -19,7 +19,7 @@ codex-fugu（Sakana API を使う、分離した Codex 環境）は repo の管�
 この手順はマージ後、必要な端末で本人が行う。削除の直前に中身を確かめる。このリポジトリの変更だけでは実行しない。
 
 1. codex-fugu のセッションと、専用 HOME を使うプロセスをすべて終了する。
-2. 残すものを決める。`~/.codex-fugu` には `sessions/`、`history.jsonl`、Memory などの SQLite、`rules/default.rules`、`skills/`、`backups/` がある。残すものは、プロセスの終了後に退避する。`.env` は退避先に含めない。
+2. 残すものを決める。`~/.codex-fugu` には `sessions/`、`history.jsonl`、`memories/`、Memory などの SQLite、`rules/default.rules`、`skills/`、`backups/` がある。残すものは、プロセスの終了後に退避する。`.env` は退避先に含めない。
 3. Sakana の API キーを今後どこでも使わないなら、提供元で失効させる。ファイルを消してもキーは失効しない。
 4. この廃止を含む chezmoi source に切り替える。古い source で apply すると、ラッパーが再び配置される。opt-in が有効な古い source では、`~/.codex-fugu` の管理対象ファイルも作り直される。
 5. `~/.local/bin/codex-fugu` は `.chezmoiremove` にある。次の `chezmoi apply` がこのファイルを消す。`~/.codex-fugu` は自動では消さない。消す場合は、中の `AGENTS.md`、`agents`、`rules/managed.rules` が `~/.codex` への symlink であることを先に確かめる。リンクだけを外し、リンク先の通常版のファイルは消さない。`agents/` のように末尾に `/` を付けない。

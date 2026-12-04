@@ -72,7 +72,8 @@ you delete anything. The full procedure is
 
 1. Stop every codex-fugu session and every process that uses `~/.codex-fugu`.
 2. Decide what to keep. `~/.codex-fugu` holds `sessions/`, `history.jsonl`,
-   Memory SQLite files, `rules/default.rules`, `skills/`, and `backups/`.
+   `memories/`, Memory SQLite files, `rules/default.rules`,
+   `skills/`, and `backups/`.
    Copy keepers out after the processes stop. Do not include `.env` in that copy.
 3. Revoke the Sakana API key at the provider if you will not use it anywhere.
    Deleting the file does not revoke the key.
