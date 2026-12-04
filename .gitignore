@@ -52,3 +52,7 @@ key.txt
 
 # Python bytecode from tests/codex/ (negative tests import the verifier)
 __pycache__/
+
+# Editor typings Herdr App writes into a mod folder (`herdr-app check`)
+private_dot_config/herdr-app/mods/*/gpui-kit.d.ts
+private_dot_config/herdr-app/mods/*/jsconfig.json

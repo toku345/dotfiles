@@ -12,6 +12,10 @@ scripts
 # Python bytecode caches are generated locally, not deployed.
 **/__pycache__
 
+# Herdr App writes editor typings into a mod folder whenever it loads the mod.
+.config/herdr-app/mods/*/gpui-kit.d.ts
+.config/herdr-app/mods/*/jsconfig.json
+
 # Fugu: opt-in per machine (enable the codexFugu data key)
 {{ if not (index . "codexFugu") }}
 .codex-fugu
