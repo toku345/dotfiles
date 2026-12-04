@@ -10,6 +10,8 @@ import sys
 import tempfile
 
 PROMPT = "co-dev 引き渡し"
+CANCEL_PROMPT = "co-dev 引き渡し中止"
+CANCEL_CONTEXT = "このターンの co-dev 引き渡し検査を中止しました。利用例の試行・記録や引き渡しの合意確認を進めず、中止したことを伝えてください。"
 HEADING = "### 利用例の確認"
 REQUIRED = {
     "期待どおり": ("操作", "期待", "観察"),
@@ -99,8 +101,34 @@ def emit(**data):
     print(json.dumps(data, ensure_ascii=False))
 
 
-def arm(event):
-    if (event.get("agent_id") or (event.get("prompt") or "").strip() != PROMPT):
+def cancel_handoff(event):
+    context = {"hookEventName": "UserPromptSubmit", "additionalContext": CANCEL_CONTEXT}
+    try:
+        path = marker_path(event)
+        ensure_private(path.parent)
+        # Stop checks this marker before inspecting the retry state.
+        path.unlink()
+        path.with_suffix(".retried").unlink(missing_ok=True)
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    except (OSError, KeyError):
+        context["additionalContext"] = (
+            "ユーザーが co-dev 引き渡しの中止を求めています。利用例の試行・記録を止めてください。"
+        )
+        emit(hookSpecificOutput=context,
+             systemMessage="co-dev の検査状態を解除できませんでした。ターンの中断には Esc を使ってください。")
+        return
+    emit(hookSpecificOutput=context)
+
+
+def handle_user_prompt(event):
+    if event.get("agent_id"):
+        return
+    prompt = (event.get("prompt") or "").strip()
+    if prompt == CANCEL_PROMPT:
+        cancel_handoff(event)
+        return
+    if prompt != PROMPT:
         return
     path = marker_path(event)
     ensure_private(path.parent, create=True)
@@ -146,7 +174,7 @@ def main():
     action = event.get("hook_event_name")
     try:
         if action == "UserPromptSubmit":
-            arm(event)
+            handle_user_prompt(event)
         elif action == "Stop":
             inspect_stop(event)
     except (OSError, KeyError):

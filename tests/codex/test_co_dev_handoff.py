@@ -13,6 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 HOOK = ROOT / ".codex/hooks/co-dev-handoff.py"
 PROMPT = "co-dev 引き渡し"
+CANCEL_PROMPT = "co-dev 引き渡し中止"
 RECORD = """### 利用例の確認
 - 判定: 期待どおり
 - 操作: ./greet
@@ -39,6 +40,9 @@ class HandoffTest(unittest.TestCase):
 
     def stop(self, message=RECORD, **fields):
         return self.invoke("Stop", last_assistant_message=message, **fields)
+
+    def cancel(self, **fields):
+        return self.invoke("UserPromptSubmit", prompt=CANCEL_PROMPT, **fields)
 
     def test_config_wires_both_events(self):
         hooks = json.loads((ROOT / ".codex/hooks.json").read_text())["hooks"]
@@ -84,6 +88,28 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual(self.stop(turn_id="later"), {})
         self.assertEqual(self.stop(session_id="parallel"), {})
         self.assertEqual(self.stop()["systemMessage"], "記録を確認（期待どおり）")
+
+    def test_cancel_disarms_only_the_matching_turn(self):
+        self.assertEqual(self.cancel(), {})
+        self.assertEqual(self.stop(), {})
+        self.arm()
+        self.assertEqual(self.cancel(agent_id="subagent"), {})
+        self.assertEqual(self.cancel(session_id="parallel"), {})
+        self.assertEqual(self.cancel(turn_id="later"), {})
+        self.assertEqual(self.stop()["systemMessage"], "記録を確認（期待どおり）")
+        cancellation = self.cancel()["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("中止しました", cancellation)
+        self.assertEqual(self.stop("引き渡しを中止しました。"), {})
+        self.assertEqual(self.stop(RECORD), {})
+        self.assertEqual(self.cancel(), {})
+
+    def test_cancel_after_retry_allows_an_explicit_restart(self):
+        self.arm()
+        self.assertEqual(self.stop(None)["decision"], "block")
+        self.assertIn("hookSpecificOutput", self.cancel())
+        self.assertEqual(self.stop(None, stop_hook_active=True), {})
+        self.arm()
+        self.assertEqual(self.stop(None)["decision"], "block")
 
     def test_all_verdicts_and_fenced_output(self):
         self.arm()
