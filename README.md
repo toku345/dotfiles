@@ -4,8 +4,8 @@ toku345's dotfiles managed by chezmoi.
 
 ## Setup
 
-Every machine runs the same bootstrap; the Codex and Fugu steps are optional
-and per machine.
+Every machine runs the same bootstrap. The Codex CLI step is optional and
+per machine.
 
 ### 1. Install prerequisites
 
@@ -34,10 +34,9 @@ chezmoi apply
 `setup.sh` installs a dedicated Python with uv and prepares the locked config
 dependencies before the first status/diff/apply; see
 [runtime setup and updates](docs/codex.md#初回準備依存更新). `chezmoi apply`
-installs the remaining packages, deploys the dotfiles, applies the
-`~/.codex/config.toml` per-key policy, and places the `codex-fugu` wrapper at
-`~/.local/bin/codex-fugu` (it exits with an error until the isolated home of
-step 5 exists).
+installs the remaining packages, deploys the dotfiles, and applies the
+`~/.codex/config.toml` per-key policy. A previously deployed
+`~/.local/bin/codex-fugu` is removed by that apply. `~/.codex-fugu` is not.
 
 For validation from a linked or unmerged worktree, explicitly select that source with `chezmoi --source <worktree-path>` for target-path resolution, diff, dry-run, apply, and read-back checks. Follow the canonical [Chezmoi Operations policy](AGENTS.md#chezmoi-operations), including review before evaluation and source-manifest verification. Live apply requires explicit approval, backup/restore planning, script exclusion unless separately approved, and read-back verification. Merge and live-apply approvals are separate; merging is not a prerequisite for validation. After `.chezmoi.toml.tmpl` changes, `chezmoi init` must be re-run to regenerate the config file.
 
@@ -52,11 +51,6 @@ and re-run `chezmoi init` so the config file is regenerated. `chezmoi init
 | Key | Default | Enables |
 | --- | --- | --- |
 | `vpn_check` | no | VPN status in the starship prompt |
-| `codexFugu` | no | Management of the isolated Fugu home base config (`~/.codex-fugu/config.toml`) |
-
-Answer yes to `codexFugu` only on machines that already have the isolated Fugu
-home (step 5). While it is off, the whole Fugu source tree is ignored and
-`~/.codex-fugu` is never created.
 
 ### 4. Install the Codex CLI (optional)
 
@@ -69,49 +63,50 @@ codex login
 `scripts/codex-config/policy.toml` (pin / seed / free). `auth.json`, history,
 and sessions are never managed; see [Codex 設定の管理方針](docs/codex.md).
 
-### 5. Set up the isolated Fugu home (optional)
+### 5. Remove a leftover codex-fugu install
 
-`codex-fugu` runs a separate home (`~/.codex-fugu`) with its own Codex install,
-API key, sessions, and memory, launched through the managed wrapper
-`~/.local/bin/codex-fugu`. The authoritative procedure is
-[docs/codex.md](docs/codex.md#初回セットアップ) (base config policy:
-[ADR 0038](docs/adr/0038-fugu-home-config-policy.md)). Order matters:
+codex-fugu is no longer managed. Do this on a machine that still has it, after
+you merge the retirement and switch to that source. Check the contents before
+you delete anything. The full procedure is
+[codex-fugu の廃止](docs/codex.md#codex-fugu-の廃止).
 
-1. Clone the Fugu repository and read `configs/bundle.sh`
-   (`BUNDLE_CODEX_VERSION`).
-2. Create `~/.codex-fugu` with mode `0700`, then — in a subshell with the
-   dedicated environment — install the bundle-specified Codex into
-   `~/.codex-fugu/bin`.
-3. Run `<fugu-repo>/scripts/install.sh --reconfigure` and set the Sakana API
-   key. Never copy `~/.codex`'s `.env`, `auth.json`, settings, memory, or
-   sessions.
-4. Verify with `--status` plus one read-only isolated smoke turn, per
-   [入口を切り替える前の検証](docs/codex.md#入口を切り替える前の検証).
-5. `chezmoi apply -v ~/.local/bin/codex-fugu`, then check `codex-fugu --status`.
-   On a machine that already ran the standalone Fugu installer, first copy the
-   existing `~/.local/bin/codex-fugu` to a dated backup (see `docs/codex.md`);
-   never move or uninstall it.
-6. Enable `codexFugu`: set it to `true` in `~/.config/chezmoi/chezmoi.toml`
-   (a stored answer is not asked again) and re-run `chezmoi init`, or run
-   `chezmoi init --prompt` and answer yes. Then run
-   `chezmoi diff --exclude=scripts` and a full `chezmoi apply -v`; applying
-   only `~/.codex-fugu/config.toml` would leave the three shared-file
-   symlinks uncreated. If an existing
-   `~/.codex-fugu/AGENTS.md`, `agents/`, or `rules/managed.rules` is a real
-   file or directory, back it up outside the target and remove it before the
-   apply. `chezmoi status ~/.codex-fugu` must be empty afterwards.
-7. In a new `codex-fugu` session, one Plan mode turn must record
-   `"reasoning_effort":"xhigh"`; the Fugu catalog rejects the CLI default.
+1. Stop every codex-fugu session and every process that uses `~/.codex-fugu`.
+2. Decide what to keep. `~/.codex-fugu` holds `sessions/`, `history.jsonl`,
+   `memories/`, Memory SQLite files, `rules/default.rules`,
+   `skills/`, and `backups/`.
+   Copy keepers out after the processes stop. Do not include `.env` in that copy.
+3. Revoke the Sakana API key at the provider if you will not use it anywhere.
+   Deleting the file does not revoke the key.
+4. Switch chezmoi to the source that no longer contains codex-fugu. Applying an
+   older source puts the wrapper back. An older source with the opt-in on also
+   recreates the managed files under `~/.codex-fugu`.
+5. The next `chezmoi apply` removes `~/.local/bin/codex-fugu` because that path
+   is in `.chezmoiremove`. It does not remove `~/.codex-fugu`. If you delete
+   that directory, `AGENTS.md`, `agents`, and `rules/managed.rules` inside it
+   are symlinks to `~/.codex`. Unlink them without a trailing slash.
+   `rm agents/` follows the symlink and can delete the normal Codex files.
+6. Remove leftovers inside `~/.codex`. Do not delete `~/.codex` itself.
+   - In `config.toml`, remove each `# >>> fugu:… >>>` … `# <<< fugu:… <<<`
+     block and any Fugu clone `[projects."…"]` entry you no longer need.
+     First check that nothing else uses that provider. `chezmoi apply` does
+     not remove these blocks.
+   - Remove `fugu.config.toml`, `fugu.json`, and `.fugu/`.
+   - In `.env`, remove only the `SAKANA_API_KEY` line. Leave every other key.
+     Do not print the value or write it to a log.
+7. Remove `codexFugu` from `~/.config/chezmoi/chezmoi.toml`, then run
+   `chezmoi init` so the config file is regenerated.
+8. Delete a Fugu clone only after you confirm it has no uncommitted or
+   unpushed changes.
 
-The installer-owned `fugu.config.toml`, `.env`, `bin/`, `packages/`,
-sessions, and `*.sqlite*` files stay outside chezmoi. Keep the Fugu bundle's
-verified Codex version unless upstream ships configs for a newer one.
+Do not run the upstream uninstaller as-is. It has been recorded to delete
+`~/.local/bin/codex-fugu`. If you use it, read it first and confirm which
+`HOME` it targets.
 
 ### 6. Restore and updates
 
 - Recovery needs GitHub access, 1Password access, and the `key.txt.age`
   password: [docs/backup-restore.md](docs/backup-restore.md).
-- Update policy for Codex and Fugu: [docs/codex.md](docs/codex.md).
+- Update policy for Codex: [docs/codex.md](docs/codex.md).
 - DSH を新規環境で使う: [時雨堂 fork のビルドと初回セットアップ](docs/dsh.md)。
 
 ## Additional Setup

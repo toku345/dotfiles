@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Read live TOML on stdin; emit a fully validated update on stdout.
-
-Usage: merge.py [--policy policy.toml]
-"""
+"""Read live TOML on stdin; emit a fully validated update on stdout."""
 
 from __future__ import annotations
 
@@ -184,8 +181,6 @@ def merge(text: str, policy: dict) -> tuple[str, list[str]]:
     blocks = marker_blocks(text)
     warnings = []
     changed = False
-    # The agents.enabled pin replaces our retired multi_agent pin. Policies
-    # without that pin (including Fugu) retain ownership of their legacy key.
     features = document.get("features")
     if ("agents", "enabled") in policy["pin"] and isinstance(features, MutableMapping):
         if "multi_agent" in features:
@@ -220,25 +215,12 @@ def merge(text: str, policy: dict) -> tuple[str, list[str]]:
     return output, warnings
 
 
-def select_policy(argv: list[str]) -> str:
-    """Return the policy file name requested on the command line."""
-    if not argv:
-        return "policy.toml"
-    if len(argv) == 2 and argv[0] == "--policy":
-        name = argv[1]
-        if not re.fullmatch(r"policy[a-z0-9-]*\.toml", name):
-            raise PolicyError("invalid policy name")
-        path = PROJECT / name
-        if path.resolve().parent != PROJECT or not path.is_file():
-            raise PolicyError("policy file not found")
-        return name
-    raise PolicyError("unsupported arguments")
-
-
 def main() -> int:
     try:
         check_environment()
-        policy = load_policy(PROJECT / select_policy(sys.argv[1:]))
+        if sys.argv[1:]:
+            raise PolicyError("unsupported arguments")
+        policy = load_policy(PROJECT / "policy.toml")
         text = sys.stdin.buffer.read().decode("utf-8")
         output, warnings = merge(text, policy)
     except Exception as exc:

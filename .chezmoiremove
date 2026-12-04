@@ -2,5 +2,6 @@
 .config/fish/functions/__ghostty_theme_preview.fish
 .local/bin/triple-review
 .local/bin/triple-review-broker-cleanup.mjs
+.local/bin/codex-fugu
 .claude/output-styles/triple-review.md
 .claude/skills/chezmoi-target-resolver/SKILL.md
