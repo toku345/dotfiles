@@ -189,6 +189,9 @@ jobs:
       - name: Check space themes match the space-theme mod
         run: node --test tests/herdr-space-themes.test.cjs
 
+      - name: Check the bottom-tabs layout and its tab mod
+        run: node --test tests/herdr-bottom-tabs.test.cjs
+
   fish-syntax:
     name: Fish Syntax Check
     runs-on: ubuntu-latest

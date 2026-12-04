@@ -118,10 +118,41 @@ verified Codex version unless upstream ships configs for a newer one.
 
 ### Herdr App layout (macOS)
 
-The managed `bottom-tabs` layout places the tab bar below the terminals and
-above the status bar. It is a clone of Herdr App 0.1.15's `main` layout;
-the shipped `main` layout remains unchanged. Herdr does not update clones
-automatically, so review upstream layout changes when upgrading the app.
+The managed `bottom-tabs` layout places the tab bar below the terminals.
+It is a clone of Herdr App 0.1.20's `main` layout with the tab row moved
+from the top of the `work` column to the bottom, and an 8px `work-top`
+strip above the terminals. Like `main`, it has no status row; agent counts
+sit in the Agents heading. The shipped `main` layout remains unchanged.
+
+The tab row uses `sheet-tabs-bottom`, a copy of the shipped `sheet-tabs`
+mod flipped upside down: the active tab hangs from the sheet with its
+lower corners rounded, and the window buttons no longer reserve room in
+the row. When the sidebar is hidden or narrower than the macOS window
+buttons, the mod grows `work-top` to 46px so the buttons stay off the
+sheet. Every change is marked with a `bottom:` comment in `main.js`.
+
+Herdr does not update clones. When upgrading Herdr, compare `main` with
+`bottom-tabs.json` and the shipped `sheet-tabs` with `sheet-tabs-bottom`
+(read the shipped files from `~/.config/herdr-app`), and carry over
+upstream changes while keeping the `bottom:` changes. The node ids
+`work-top`, `sheet-left-margin`, `sidebar`, `panel` and `panel-body` are
+shared between the layout and the mods; `tests/herdr-bottom-tabs.test.cjs`
+checks them.
+
+The layout keeps `main`'s options in Settings › Look (pane gaps, sidebar
+button, space marks, helpers). Herdr saves them in `settings.json` under
+`layouts.bottom-tabs`, and `settings.json` is managed by chezmoi, so a
+choice made only in Settings is reverted by the next `chezmoi apply`.
+Keep the values that differ from the defaults in the managed
+`settings.json` as well. Changing anything in Settings also makes Herdr
+write default values it had left out; those show up in `chezmoi diff` and
+can be reverted by `chezmoi apply` without changing anything.
+
+The layout needs Herdr App 0.1.19 or later for the `sheet-side` and
+`sheet-pane` mods, so update Herdr before applying. A plain
+`chezmoi apply` writes `layouts/` before `mods/`, so Herdr may briefly see
+the layout without `sheet-tabs-bottom`; if `herdr-app status` reports a
+layout error afterwards, switch to the layout again or restart Herdr.
 
 After deploying the dotfiles, select it in the running Herdr App:
 
@@ -149,19 +180,25 @@ recreated space or another machine may get a different color. A theme
 chosen in the theme picker lasts until the next space switch, app
 restart, or layout reload.
 
-The theme files copy `moss`'s values from Herdr App 0.1.16 and do not
-follow later changes to it. When upgrading Herdr, compare `moss` (read it
-with `themes()` from a mod) and regenerate the six files if it changed.
+The theme files copy `moss`'s values from Herdr App 0.1.16 (unchanged as
+of 0.1.20) and do not follow later changes to it. When upgrading Herdr,
+compare `moss` with the six themes and regenerate them if anything other
+than `chrome`, `canvas` and `raised` differs. To read the colors, run
+`herdr-app check` on a throwaway mod folder whose `render` throws
+`JSON.stringify(themes())`; the error message prints every theme as Herdr
+resolves it.
 The selected theme is recorded in Herdr's own layout state, not in the
 managed files. To turn the colors off, remove the `space-theme` block from
 the layout, or switch to `main`, which has no such block, without closing
 terminals. Either way the last space theme stays applied, so pick `moss`
 in the theme picker afterwards.
 
-The `space-*` themes and the `bottom-tabs` layout are derived from Herdr
-App's built-in `moss` theme and `main` layout
+The `space-*` themes, the `bottom-tabs` layout and the `sheet-tabs-bottom`
+mod are derived from Herdr App's built-in `moss` theme, `main` layout and
+`sheet-tabs` mod
 ([herdrdev/herdr-app](https://github.com/herdrdev/herdr-app), Apache
-License 2.0).
+License 2.0). `sheet-tabs-bottom` carries a copy of the license, and its
+modified files say what changed.
 
 ### Herdr App shortcuts (macOS)
 
