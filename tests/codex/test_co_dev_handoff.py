@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,6 +47,34 @@ class HandoffTest(unittest.TestCase):
                         for hook in group["hooks"]]
             self.assertEqual(sum("co-dev-handoff.py" in cmd for cmd in commands), 1)
         self.assertIn("verify-on-stop.sh", hooks["Stop"][0]["hooks"][0]["command"])
+
+    def test_configured_commands_skip_only_when_python_is_unavailable(self):
+        hooks = json.loads((ROOT / ".codex/hooks.json").read_text())["hooks"]
+        bin_dir = Path(self.env["TMPDIR"]) / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "git").symlink_to(shutil.which("git"))
+        python = bin_dir / "python3"
+        for action in ("UserPromptSubmit", "Stop"):
+            command, = (hook["command"] for group in hooks[action]
+                        for hook in group["hooks"] if "co-dev-handoff.py" in hook["command"])
+            event = {"hook_event_name": action, "session_id": "session",
+                     "turn_id": "turn", "prompt": PROMPT, "last_assistant_message": RECORD}
+            with self.subTest(action=action):
+                args = ["/bin/sh", "-c", command]
+                kwargs = dict(input=json.dumps(event), text=True, capture_output=True,
+                              cwd=ROOT / ".codex", env={**self.env, "PATH": str(bin_dir)})
+                missing = subprocess.run(args, **kwargs)
+                self.assertEqual((missing.returncode, missing.stdout, missing.stderr), (0, "", ""))
+                python.symlink_to(sys.executable)
+                try:
+                    result = subprocess.run(args, **kwargs, check=True)
+                    output = json.loads(result.stdout)
+                    if action == "UserPromptSubmit":
+                        self.assertIn("hookSpecificOutput", output)
+                    else:
+                        self.assertEqual(output["systemMessage"], "記録を確認（期待どおり）")
+                finally:
+                    python.unlink()
 
     def test_explicit_input_arms_only_its_own_turn_and_session(self):
         self.assertEqual(self.arm(prompt="co-dev 引き渡しについて質問"), {})
