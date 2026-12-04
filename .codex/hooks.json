@@ -23,6 +23,26 @@
             "statusMessage": "Verifying changed shell/bats/fish files"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"$(git rev-parse --show-toplevel)/.codex/hooks/co-dev-handoff.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"$(git rev-parse --show-toplevel)/.codex/hooks/co-dev-handoff.py\"",
+            "timeout": 5
+          }
+        ]
       }
     ]
   }

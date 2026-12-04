@@ -1,0 +1,161 @@
+"""Check the usage-example record in an explicitly requested Codex handoff."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+import tempfile
+
+PROMPT = "co-dev 引き渡し"
+HEADING = "### 利用例の確認"
+REQUIRED = {
+    "期待どおり": ("操作", "期待", "観察"),
+    "期待未達": ("操作", "期待", "観察"),
+    "未確認": ("対象", "理由", "未確認範囲"),
+}
+CONTEXT = """co-dev の引き渡し前の確認を進めてください。着手時に合意した利用例を普段の入口で試し、同じ対象と変更状態で既に試していればその観察結果を使ってください。既存の操作権限と承認を維持してください。
+最終応答に「### 利用例の確認」見出しを一つ置き、各項目を「- 項目名: 値」で書いてください。「判定」は「期待どおり」「期待未達」「未確認」のいずれかです。実行済みなら「操作」「期待」「観察」を、実行不能なら「対象」「理由」「未確認範囲」を記録してください。「観察」の実出力は項目の直後のコードフェンスにも書けます。
+期待未達時は既存の修正・再確認または相談の手順に従ってください。記録の検査結果と引き渡しの合意は別です。"""
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+FIELD = re.compile(r"^- (判定|操作|期待|観察|対象|理由|未確認範囲)[:：]\s*(.*)$")
+
+
+def check_record(message):
+    """Return the recorded verdict or a diagnostic for the missing record."""
+    fields = {}
+    headings = 0
+    in_record = False
+    fence = ""
+    observation = None
+    after_observation = False
+    for line in message.splitlines():
+        marker = FENCE.match(line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                if observation and not fields["観察"]:
+                    fields["観察"] = "\n".join(observation).strip()
+                fence = ""
+                observation = None
+            elif observation is not None:
+                observation.append(line)
+            continue
+        if marker:
+            fence = marker[1]
+            observation = [] if after_observation else None
+            after_observation = False
+            continue
+
+        if line.strip() == HEADING:
+            headings += 1
+            in_record = True
+        elif re.match(r"^ {0,3}#{1,6}\s", line):
+            in_record = False
+
+        field = FIELD.fullmatch(line) if in_record else None
+        if field:
+            label, value = field.groups()
+            if label in fields:
+                return None, f"「{label}」が重複しています。"
+            fields[label] = value.strip()
+        if line.strip():
+            after_observation = field is not None and field[1] == "観察"
+
+    if headings != 1:
+        return None, f"最終応答に「{HEADING[4:]}」の見出しを一つ記載してください。"
+    verdict = fields.get("判定")
+    if verdict not in REQUIRED:
+        return None, "「判定」に期待どおり・期待未達・未確認のいずれかを記載してください。"
+    missing = [label for label in REQUIRED[verdict]
+               if fields.get(label, "") in ("", "...", "…", "未記入")]
+    if missing:
+        return None, "記録が不足しています。補う項目: " + "、".join(missing)
+    return verdict, None
+
+
+def marker_path(event):
+    # IDs scope the marker to a single turn. Keep raw identifiers out of paths.
+    ids = (event["session_id"], event["turn_id"])
+    if not all(isinstance(value, str) and value for value in ids):
+        raise KeyError("session_id and turn_id must be nonempty strings")
+    key = json.dumps(ids).encode()
+    name = hashlib.sha256(key).hexdigest()
+    directory = Path(tempfile.gettempdir()) / f"codex-co-dev-handoff-{os.getuid()}"
+    return directory / name
+
+
+def ensure_private(directory, *, create=False):
+    if create:
+        directory.mkdir(mode=0o700, exist_ok=True)
+    metadata = directory.lstat()
+    if (not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid()
+            or stat.S_IMODE(metadata.st_mode) != 0o700):
+        raise OSError("handoff state directory is not private")
+
+
+def emit(**data):
+    print(json.dumps(data, ensure_ascii=False))
+
+
+def arm(event):
+    if (event.get("agent_id") or (event.get("prompt") or "").strip() != PROMPT):
+        return
+    path = marker_path(event)
+    ensure_private(path.parent, create=True)
+    # A replay of the same input must not reset an already-used retry.
+    try:
+        with path.open("x"):
+            pass
+    except FileExistsError:
+        pass
+    emit(hookSpecificOutput={"hookEventName": "UserPromptSubmit",
+                             "additionalContext": CONTEXT})
+
+
+def inspect_stop(event):
+    if not event.get("session_id") or not event.get("turn_id"):
+        return
+    path = marker_path(event)
+    try:
+        metadata = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    ensure_private(path.parent)
+    if not stat.S_ISREG(metadata.st_mode):
+        raise OSError("handoff marker is not a regular file")
+
+    verdict, problem = check_record(event.get("last_assistant_message") or "")
+    if verdict:
+        emit(systemMessage=f"記録を確認（{verdict}）")
+        return
+
+    # Track this hook's retry independently from other Stop hooks.
+    try:
+        with path.with_suffix(".retried").open("x"):
+            pass
+    except FileExistsError:
+        emit(systemMessage=f"co-dev 引き渡しの検査未通過。{problem}")
+        return
+    emit(decision="block", reason=f"{problem}\n{CONTEXT}")
+
+
+def main():
+    event = json.load(sys.stdin)
+    action = event.get("hook_event_name")
+    try:
+        if action == "UserPromptSubmit":
+            arm(event)
+        elif action == "Stop":
+            inspect_stop(event)
+    except (OSError, KeyError):
+        message = "co-dev 引き渡しの検査未通過。検査用の状態を利用できません。"
+        if action == "UserPromptSubmit":
+            emit(decision="block", reason=message)
+        else:
+            emit(systemMessage=message)
+
+
+if __name__ == "__main__":
+    main()
