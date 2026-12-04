@@ -118,91 +118,31 @@ verified Codex version unless upstream ships configs for a newer one.
 
 ### Herdr App layout (macOS)
 
-The managed `bottom-tabs` layout places the tab bar below the terminals.
-It is a clone of Herdr App 0.1.20's `main` layout with the tab row moved
-from the top of the `work` column to the bottom, and an 8px `work-top`
-strip above the terminals. Like `main`, it has no status row; agent counts
-sit in the Agents heading. The shipped `main` layout remains unchanged.
+管理している `bottom-tabs` レイアウトは、タブ行をターミナルの下に置きます。Herdr App 0.1.20 の `main` レイアウトの複製で、`work` 列の先頭にあったタブ行を末尾に移し、ターミナルの上に 8px の帯 `work-top` を置いています。`main` と同じくステータス行はなく、エージェント数は Agents の見出しに出ます。出荷版の `main` レイアウトは変更していません。
 
-The tab row uses `sheet-tabs-bottom`, a copy of the shipped `sheet-tabs`
-mod flipped upside down: the active tab hangs from the sheet with its
-lower corners rounded, and the window buttons no longer reserve room in
-the row. When the sidebar is hidden or, at the current zoom, narrower
-than the macOS window buttons (a rail below zoom 1, for example), the mod
-grows `work-top` to 46px so the buttons stay off the
-sheet. Every change is marked with a `bottom:` comment in `main.js`.
+タブ行には、出荷版の `sheet-tabs` モッドを複製して上下を反転した `sheet-tabs-bottom` を使います。アクティブなタブはシートの下端からつながり、下側の角が丸くなります。ウィンドウボタン用の余白はタブ行に取りません。サイドバーを隠したとき、または現在のズームでサイドバーがウィンドウボタンより狭いとき（ズーム 1 未満で rail にしたときなど）は、ボタンがシートに重ならないよう、モッドが `work-top` を 46px に広げます。アクティブなタブにはホバー時の色を付けません（シートとつなぐ「足」の色とずれるため）。変更箇所には、`main.js` に `bottom:` コメントを付けています。
 
-Herdr does not update clones. When upgrading Herdr, compare `main` with
-`bottom-tabs.json` and the shipped `sheet-tabs` with `sheet-tabs-bottom`
-(read the shipped files from `~/.config/herdr-app`), and carry over
-upstream changes while keeping the `bottom:` changes. The node ids
-`work-top`, `sheet-left-margin`, `sidebar`, `panel` and `panel-body` are
-shared between the layout and the mods; `tests/herdr-bottom-tabs.test.cjs`
-checks them.
+Herdr は複製を更新しません。Herdr を更新したら、`main` と `bottom-tabs.json`、出荷版の `sheet-tabs` と `sheet-tabs-bottom` をそれぞれ比べ（出荷版は `~/.config/herdr-app` から読む）、`bottom:` の変更を残したまま上流の変更を取り込みます。ノード id の `work-top`、`sheet-left-margin`、`sidebar`、`panel`、`panel-body` はレイアウトとモッドで共有しており、`tests/herdr-bottom-tabs.test.cjs` で確認しています。
 
-The layout keeps `main`'s options in Settings › Look (pane gaps, sidebar
-button, space marks, helpers). Herdr saves them in `settings.json` under
-`layouts.bottom-tabs`, and `settings.json` is managed by chezmoi, so a
-choice made only in Settings is reverted by the next `chezmoi apply`.
-Keep the values that differ from the defaults in the managed
-`settings.json` as well. Changing anything in Settings also makes Herdr
-write default values it had left out; those show up in `chezmoi diff` and
-can be reverted by `chezmoi apply` without changing anything.
+Settings › Look には `main` と同じ設定項目（Pane gaps、Sidebar button、Space marks、Helpers）があります。Herdr は選択値を `settings.json` の `layouts.bottom-tabs` に保存しますが、`settings.json` は chezmoi で管理しているので、Settings で変えただけの値は次の `chezmoi apply` で戻ります。既定値と違う値を残すときは、管理元の `settings.json` にも書きます。また Settings で何かを変えると、Herdr は省略していた既定値も書き足します。これは `chezmoi diff` に差分として出ますが、`chezmoi apply` で戻しても見た目は変わりません。
 
-The layout needs Herdr App 0.1.19 or later for the `sheet-side` and
-`sheet-pane` mods, so update Herdr before applying. A plain
-`chezmoi apply` writes `layouts/` before `mods/`, so Herdr may briefly see
-the layout without `sheet-tabs-bottom`; if `herdr-app status` reports a
-layout error afterwards, switch to the layout again or restart Herdr.
+`sheet-side` と `sheet-pane` モッドを使うため、Herdr App 0.1.19 以上が必要です。適用前に Herdr を更新してください。通常の `chezmoi apply` は `layouts/` を `mods/` より先に書くので、Herdr が一瞬だけ `sheet-tabs-bottom` の無い状態でレイアウトを読むことがあります。適用後に `herdr-app status` がレイアウトのエラーを出していたら、もう一度レイアウトを切り替えるか、Herdr を再起動してください。
 
-After deploying the dotfiles, select it in the running Herdr App:
+dotfiles を適用したら、起動中の Herdr App でレイアウトを選びます。
 
 ```sh
 herdr-app do layout.switch '{"name":"bottom-tabs"}'
 ```
 
-To restore the standard layout, switch to `main` with the same command.
-The selected layout and other runtime state in `shared.json` remain local
-to each machine and are not managed by chezmoi.
+標準のレイアウトに戻すときは、同じコマンドで `main` に切り替えます。選んだレイアウトや `shared.json` のほかの実行時の状態は各マシンに残り、chezmoi では管理しません。
 
-The window follows the active space's color. A small `space-theme` mod
-switches to one of six `space-ansi1` to `space-ansi6` themes when the
-active space changes; the shipped panels stay unmodified, so they receive
-Herdr updates. Each theme is the built-in `moss` theme with its `chrome`,
-`canvas`, and `raised` colors mixed 35% toward the space color
-(`ansi6` `#22a99a`, `ansi3` `#e3814f`, `ansi4` `#5b8def`, `ansi5` `#8b7cf6`,
-`ansi2` `#3fae6a`, `ansi1` `#d9649a`, matching the space icons) and then
-25% toward black, which keeps the hue but lowers the lightness. Terminal
-colors stay `moss`. Only dark themes are provided.
+ウィンドウの色はアクティブな Space の色に合わせて変わります。小さな `space-theme` モッドが、アクティブな Space が変わると `space-ansi1` から `space-ansi6` の 6 つのテーマのいずれかに切り替えます。出荷版のパネルは変更していないので、Herdr の更新を受け取れます。各テーマは組み込みの `moss` テーマを元に、`chrome`、`canvas`、`raised` の 3 色を Space の色（Space アイコンと同じ `ansi6` `#22a99a`、`ansi3` `#e3814f`、`ansi4` `#5b8def`、`ansi5` `#8b7cf6`、`ansi2` `#3fae6a`、`ansi1` `#d9649a`）へ 35% 寄せ、さらに黒へ 25% 寄せたものです。色相を保ったまま明度を下げています。ターミナルの色は `moss` のままです。ダークテーマだけを用意しています。
 
-Colors come from Herdr's local `space.colors` assignments. Spaces with a
-picked hex color, and windows without an active space, use plain `moss`.
-The six automatic colors can repeat, and colors follow space IDs, so a
-recreated space or another machine may get a different color. A theme
-chosen in the theme picker lasts until the next space switch, app
-restart, or layout reload.
+色は Herdr がローカルに持つ `space.colors` の割り当てに従います。16 進の色を選んだ Space と、アクティブな Space が無いウィンドウは、素の `moss` を使います。自動で割り当てられる 6 色は重複することがあり、色は Space の ID に結び付くので、作り直した Space や別のマシンでは色が変わることがあります。テーマピッカーで選んだテーマは、次に Space を切り替えるか、アプリを再起動するか、レイアウトを再読み込みするまで有効です。
 
-The theme files copy `moss`'s values from Herdr App 0.1.16 (unchanged as
-of 0.1.20) and do not follow later changes to it. When upgrading Herdr,
-compare `moss` with the six themes: every color other than `chrome`,
-`canvas` and `raised` must match, and those three must match the `MOSS`
-base values in `tests/herdr-space-themes.test.cjs`. If either differs,
-update `MOSS` and regenerate the six themes. To read the colors, run
-`herdr-app check` on a throwaway mod folder whose `render` throws
-`JSON.stringify(themes())`; the error message prints every theme as Herdr
-resolves it.
-The selected theme is recorded in Herdr's own layout state, not in the
-managed files. To turn the colors off, remove the `space-theme` block from
-the layout, or switch to `main`, which has no such block, without closing
-terminals. Either way the last space theme stays applied, so pick `moss`
-in the theme picker afterwards.
+テーマファイルは Herdr App 0.1.16 の `moss` の値を写したもので（0.1.20 でも変わっていない）、その後の `moss` の変更には追従しません。Herdr を更新したら、`moss` と 6 つのテーマを比べます。`chrome`、`canvas`、`raised` 以外の色はすべて一致し、この 3 色の元の値は `tests/herdr-space-themes.test.cjs` の `MOSS` と一致する必要があります。どちらかが違えば、`MOSS` を更新して 6 つのテーマを作り直します。色を読むには、`render` で `JSON.stringify(themes())` を throw する使い捨てのモッドのフォルダに対して `herdr-app check` を実行します。Herdr が解決した全テーマがエラーメッセージに出ます。選んだテーマは管理ファイルではなく Herdr 自身のレイアウトの状態に記録されます。色付けをやめるときは、レイアウトから `space-theme` ブロックを取り除くか、そのブロックの無い `main` に切り替えます（ターミナルは閉じません）。どちらの場合も最後の Space テーマが残るので、そのあとテーマピッカーで `moss` を選んでください。
 
-The `space-*` themes, the `bottom-tabs` layout and the `sheet-tabs-bottom`
-mod are derived from Herdr App's built-in `moss` theme, `main` layout and
-`sheet-tabs` mod
-([herdrdev/herdr-app](https://github.com/herdrdev/herdr-app), Apache
-License 2.0). `sheet-tabs-bottom` carries a copy of the license, and its
-modified files say what changed.
+`space-*` テーマ、`bottom-tabs` レイアウト、`sheet-tabs-bottom` モッドは、Herdr App の組み込みの `moss` テーマ、`main` レイアウト、`sheet-tabs` モッドから派生しています（[herdrdev/herdr-app](https://github.com/herdrdev/herdr-app)、Apache License 2.0）。`sheet-tabs-bottom` にはライセンスの写しを同梱し、変更したファイルには変更内容を書いています。
 
 ### Herdr App shortcuts (macOS)
 
