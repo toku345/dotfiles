@@ -168,9 +168,10 @@ The window follows the active space's color. A small `space-theme` mod
 switches to one of six `space-ansi1` to `space-ansi6` themes when the
 active space changes; the shipped panels stay unmodified, so they receive
 Herdr updates. Each theme is the built-in `moss` theme with its `chrome`,
-`canvas`, and `raised` colors mixed 15% toward the space color
+`canvas`, and `raised` colors mixed 35% toward the space color
 (`ansi6` `#22a99a`, `ansi3` `#e3814f`, `ansi4` `#5b8def`, `ansi5` `#8b7cf6`,
-`ansi2` `#3fae6a`, `ansi1` `#d9649a`, matching the space icons). Terminal
+`ansi2` `#3fae6a`, `ansi1` `#d9649a`, matching the space icons) and then
+25% toward black, which keeps the hue but lowers the lightness. Terminal
 colors stay `moss`. Only dark themes are provided.
 
 Colors come from Herdr's local `space.colors` assignments. Spaces with a
