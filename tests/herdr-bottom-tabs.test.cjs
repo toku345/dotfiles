@@ -21,6 +21,7 @@ test('node ids are unique', () => {
 });
 
 test('the tab row sits below the terminals, with the space theme after it', () => {
+  assert.equal(byId.work.type, 'column');
   const ids = byId.work.children.map(c => c.id);
   assert.deepEqual(ids, ['work-top', 'work-body', 'tabs', 'space-theme']);
   assert.deepEqual(byId.tabs.content, { mod: 'sheet-tabs-bottom' });
@@ -41,6 +42,17 @@ test('the mod uses its own asset paths and the node ids it resizes', () => {
     assert.doesNotMatch(source, /mods\/sheet-tabs\//);
     for (const [, id] of source.matchAll(/id: "([^"]+)"/g)) assert.ok(byId[id], `layout has no node "${id}"`);
     for (const [, id] of source.matchAll(/findNode\(root, "([^"]+)"\)/g)) assert.ok(byId[id], `layout has no node "${id}"`);
+  }
+});
+
+test('files the mod loads exist', () => {
+  for (const file of fs.readdirSync(modDir).filter(f => f.endsWith('.js'))) {
+    const source = fs.readFileSync(path.join(modDir, file), 'utf8');
+    for (const [, rel] of source.matchAll(/from "\.\/([^"]+)"/g)) assert.ok(fs.existsSync(path.join(modDir, rel)), `${file} imports ${rel}`);
+    for (const [, asset] of source.matchAll(/mods\/sheet-tabs-bottom\/([^`"]+)/g)) {
+      const names = asset.includes('${side}') ? ['left', 'right'].map(side => asset.replace('${side}', side)) : [asset];
+      for (const name of names) assert.ok(fs.existsSync(path.join(modDir, name)), `${file} uses ${name}`);
+    }
   }
 });
 

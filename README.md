@@ -127,8 +127,9 @@ sit in the Agents heading. The shipped `main` layout remains unchanged.
 The tab row uses `sheet-tabs-bottom`, a copy of the shipped `sheet-tabs`
 mod flipped upside down: the active tab hangs from the sheet with its
 lower corners rounded, and the window buttons no longer reserve room in
-the row. When the sidebar is hidden or narrower than the macOS window
-buttons, the mod grows `work-top` to 46px so the buttons stay off the
+the row. When the sidebar is hidden or, at the current zoom, narrower
+than the macOS window buttons (a rail below zoom 1, for example), the mod
+grows `work-top` to 46px so the buttons stay off the
 sheet. Every change is marked with a `bottom:` comment in `main.js`.
 
 Herdr does not update clones. When upgrading Herdr, compare `main` with
@@ -183,8 +184,10 @@ restart, or layout reload.
 
 The theme files copy `moss`'s values from Herdr App 0.1.16 (unchanged as
 of 0.1.20) and do not follow later changes to it. When upgrading Herdr,
-compare `moss` with the six themes and regenerate them if anything other
-than `chrome`, `canvas` and `raised` differs. To read the colors, run
+compare `moss` with the six themes: every color other than `chrome`,
+`canvas` and `raised` must match, and those three must match the `MOSS`
+base values in `tests/herdr-space-themes.test.cjs`. If either differs,
+update `MOSS` and regenerate the six themes. To read the colors, run
 `herdr-app check` on a throwaway mod folder whose `render` throws
 `JSON.stringify(themes())`; the error message prints every theme as Herdr
 resolves it.
