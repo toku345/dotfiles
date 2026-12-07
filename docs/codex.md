@@ -359,7 +359,7 @@ CIのtemplate検証はincludeの解決・構文、Bats（`tests/bats/test_claude
 
 検査を取り消すには、実行中のターンへの追加入力として `co-dev 引き渡し中止` を送ります。ターンそのものを中断する場合は Esc を使います。
 
-最後の hook 表示が `記録を確認（判定）` なら、記録の項目が揃っています。期待との照合はエージェントが行い、引き渡しの合意はユーザーが行います。初回は `/hooks` でこのプロジェクトの hook を確認します。hook の `PATH` に `python3` がない場合は検査を省略します。中断・hook の未承認などで確認表示がなければ、記録の検査は未確認です。Claude Code や他のリポジトリでは通常の co-dev 手順を使います。
+最後の hook 表示が `記録を確認（判定）` なら、記録の項目が揃っています。期待との照合はエージェントが行い、引き渡しの合意はユーザーが行います。初回と hook の変更後は `/hooks` でこのプロジェクトの hook を確認します。hook の `PATH` に `python3` がない場合は検査を省略します。中断・hook の未承認などで確認表示がなければ、記録の検査は未確認です。検査本体は `scripts/hooks/co-dev-handoff.py` で、Claude Code でも同じ検査を使えます ([docs/claude-code-hooks.md](claude-code-hooks.md#co-dev-引き渡し検査))。他のリポジトリでは通常の co-dev 手順を使います。
 
 ## cc-session-finder CLI
 

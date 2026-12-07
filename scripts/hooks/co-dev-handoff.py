@@ -1,5 +1,6 @@
-"""Check the usage-example record in an explicitly requested Codex handoff."""
+"""Check the usage-example record in an explicitly requested co-dev handoff."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -12,6 +13,9 @@ import tempfile
 PROMPT = "co-dev 引き渡し"
 CANCEL_PROMPT = "co-dev 引き渡し中止"
 CANCEL_CONTEXT = "このターンの co-dev 引き渡し検査を中止しました。利用例の試行・記録や引き渡しの合意確認を進めず、中止したことを伝えてください。"
+# Each runtime names the per-turn ID differently; both keep it across a
+# Stop-hook retry and across input added to a running turn.
+TURN_KEYS = {"codex": "turn_id", "claude": "prompt_id"}
 HEADING = "### 利用例の確認"
 REQUIRED = {
     "期待どおり": ("操作", "期待", "観察"),
@@ -77,14 +81,15 @@ def check_record(message):
     return verdict, None
 
 
-def marker_path(event):
+def marker_path(event, runtime):
     # IDs scope the marker to a single turn. Keep raw identifiers out of paths.
-    ids = (event["session_id"], event["turn_id"])
+    turn_key = TURN_KEYS[runtime]
+    ids = (event["session_id"], event[turn_key])
     if not all(isinstance(value, str) and value for value in ids):
-        raise KeyError("session_id and turn_id must be nonempty strings")
+        raise KeyError(f"session_id and {turn_key} must be nonempty strings")
     key = json.dumps(ids).encode()
     name = hashlib.sha256(key).hexdigest()
-    directory = Path(tempfile.gettempdir()) / f"codex-co-dev-handoff-{os.getuid()}"
+    directory = Path(tempfile.gettempdir()) / f"{runtime}-co-dev-handoff-{os.getuid()}"
     return directory / name
 
 
@@ -101,10 +106,10 @@ def emit(**data):
     print(json.dumps(data, ensure_ascii=False))
 
 
-def cancel_handoff(event):
+def cancel_handoff(event, runtime):
     context = {"hookEventName": "UserPromptSubmit", "additionalContext": CANCEL_CONTEXT}
     try:
-        path = marker_path(event)
+        path = marker_path(event, runtime)
         ensure_private(path.parent)
         # Stop checks this marker before inspecting the retry state.
         path.unlink()
@@ -121,16 +126,16 @@ def cancel_handoff(event):
     emit(hookSpecificOutput=context)
 
 
-def handle_user_prompt(event):
+def handle_user_prompt(event, runtime):
     if event.get("agent_id"):
         return
     prompt = (event.get("prompt") or "").strip()
     if prompt == CANCEL_PROMPT:
-        cancel_handoff(event)
+        cancel_handoff(event, runtime)
         return
     if prompt != PROMPT:
         return
-    path = marker_path(event)
+    path = marker_path(event, runtime)
     ensure_private(path.parent, create=True)
     # A replay of the same input must not reset an already-used retry.
     try:
@@ -142,10 +147,10 @@ def handle_user_prompt(event):
                              "additionalContext": CONTEXT})
 
 
-def inspect_stop(event):
-    if not event.get("session_id") or not event.get("turn_id"):
+def inspect_stop(event, runtime):
+    if not event.get("session_id") or not event.get(TURN_KEYS[runtime]):
         return
-    path = marker_path(event)
+    path = marker_path(event, runtime)
     try:
         metadata = path.lstat()
     except (FileNotFoundError, NotADirectoryError):
@@ -170,13 +175,16 @@ def inspect_stop(event):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime", required=True, choices=sorted(TURN_KEYS))
+    runtime = parser.parse_args().runtime
     event = json.load(sys.stdin)
     action = event.get("hook_event_name")
     try:
         if action == "UserPromptSubmit":
-            handle_user_prompt(event)
+            handle_user_prompt(event, runtime)
         elif action == "Stop":
-            inspect_stop(event)
+            inspect_stop(event, runtime)
     except (OSError, KeyError):
         message = "co-dev 引き渡しの検査未通過。検査用の状態を利用できません。"
         if action == "UserPromptSubmit":

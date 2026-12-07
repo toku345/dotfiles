@@ -301,8 +301,8 @@ jobs:
           test "$(grep -Ec '^ok [12] ' "$tap")" -eq 2
           ! grep -Eq '^ok .*# skip' "$tap"
 
-      - name: Test Codex co-dev handoff hook
-        run: python3 -B tests/codex/test_co_dev_handoff.py
+      - name: Test co-dev handoff hook (Codex and Claude Code)
+        run: python3 -B tests/hooks/test_co_dev_handoff.py
 
       - name: Run bats test suite
         run: |

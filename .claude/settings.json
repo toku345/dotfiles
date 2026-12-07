@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 -B \"$CLAUDE_PROJECT_DIR/scripts/hooks/co-dev-handoff.py\" --runtime claude",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 -B \"$CLAUDE_PROJECT_DIR/scripts/hooks/co-dev-handoff.py\" --runtime claude",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
