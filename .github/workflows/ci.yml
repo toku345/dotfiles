@@ -398,6 +398,7 @@ jobs:
             tests/bats/test_reviewed_upgrade_common.bats \
             tests/bats/test_brew_reviewed_cask_upgrade.bats \
             tests/bats/test_brew_reviewed_upgrade.bats \
+            tests/bats/test_homebrew_formula_update.bats \
             tests/bats/test_ghostty_theme.bats \
             tests/bats/test_preview.bats \
             tests/bats/test_pr_review_routing_flags.bats
