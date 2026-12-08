@@ -485,7 +485,7 @@ These tools run with privileges that touch credentials, source control, cloud ac
 - cloud CLIs (`aws`, `gcloud`), credential/session helpers
 - `karabiner-elements` (input monitoring), editor casks (VS Code, etc.)
 
-**Manual update flow:** Follow the [Homebrew update runbook](homebrew-update.md#通常更新). Flag high-impact tools in the same list with relevant release notes and changes. The user updates them individually, including when they would be changed as a dependency. The user reviews the dry-run and either runs the selected upgrades or explicitly authorizes the agent to run eligible routine Core Bottle upgrades, following the runbook. The user runs `brew update`, Cask upgrades, and upgrades requiring individual review. The user updates Codex and Claude Code separately after reviewing the release notes and time since publication.
+**Manual update flow:** Follow the [Homebrew update runbook](homebrew-update.md#通常更新). Flag high-impact tools and Formulae whose impact cannot be determined for individual review, including when they appear as dependencies. The user reviews the dry-run and can authorize the agent to upgrade eligible Core Bottles. Routine Formulae may be approved together, and each Formula requiring individual review needs its own approval. The user runs `brew update` and handles Casks, third-party taps, source builds, cleanup, and trust registration. The user updates `gh` through the runbook's explicit Bottle verification procedure and updates Codex and Claude Code separately after reviewing the release notes and time since publication.
 
 ### Homebrew and asdf update controls
 
