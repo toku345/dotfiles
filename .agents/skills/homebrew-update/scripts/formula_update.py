@@ -15,7 +15,8 @@ import sys
 import tempfile
 
 
-BREW_VERSION = "Homebrew 7.0.20"
+APPLY_PLATFORM = ("Linux aarch64", "Homebrew 7.0.20")
+PLAN_SYSTEMS = {"Darwin arm64", "Darwin x86_64", "Linux aarch64", "Linux x86_64"}
 NAME = r"[a-z0-9][a-z0-9+_.@-]*"
 VERSION = r"[A-Za-z0-9][A-Za-z0-9+_.@-]*"
 RESERVED = {"gh", "codex", "claude", "claude-code"}
@@ -132,9 +133,11 @@ class Homebrew:
         self.brew = shutil.which("brew")
         require(self.brew, "Homebrew executable is missing")
         self.brew = str(Path(self.brew).resolve(strict=True))
-        require(self.read("--version").strip() == BREW_VERSION
-                and self.read_system() == "Linux aarch64",
-                "This helper supports only Linux ARM64 with Homebrew 7.0.20")
+        self.version = self.read("--version").strip()
+        self.system = self.read_system()
+        require(self.system in PLAN_SYSTEMS
+                and re.fullmatch(r"Homebrew [0-9]+\.[0-9]+\.[0-9]+", self.version),
+                "Plan requires macOS or Linux and a stable Homebrew version")
         self.prefix = Path(self.read("--prefix").strip())
         self.cellar = Path(self.read("--cellar").strip())
         require(self.prefix.is_absolute() and self.cellar.is_absolute(),
@@ -171,6 +174,9 @@ class Homebrew:
     def command(self, *args):
         return invoke([self.brew, *args], self.env)
 
+    def supports_apply(self):
+        return (self.system, self.version) == APPLY_PLATFORM
+
     def read(self, *args):
         result = self.command(*args)
         require(result.returncode == 0 and not result.stderr.strip(),
@@ -185,7 +191,7 @@ class Homebrew:
                     "XDG_STATE_HOME", "PATH")), self.config]
         return {"hostname": socket.gethostname(), "uid": os.geteuid(),
                 "brew": self.brew, "gh": self.gh, "prefix": str(self.prefix),
-                "cellar": str(self.cellar), "brew_version": BREW_VERSION,
+                "cellar": str(self.cellar), "brew_version": self.version, "system": self.system,
                 "context_sha256": digest(encoded(context))}
 
     def inventory(self):
@@ -217,11 +223,12 @@ class Homebrew:
         require(candidate == version, f"Bottle version differs from dry-run: {name}")
         cache = Path(self.read("--cache", "--formula", name).strip())
         pattern = (rf"(?:[0-9a-f]{{64}}--)?{re.escape(name)}--{re.escape(version)}"
-                   r"\.(arm64_linux|all)\.bottle(?:\.[0-9]+)?\.tar\.gz")
+                   r"\.([a-z0-9_]+)\.bottle(?:\.[0-9]+)?\.tar\.gz")
         match = re.fullmatch(pattern, cache.name)
-        require(cache.is_absolute() and match, f"No selected Linux ARM64 Bottle: {name}")
+        require(cache.is_absolute() and match, f"No selected Bottle: {name}")
         tag = match[1]
-        bottle = entry["bottle"]["stable"]["files"][tag]
+        bottle = entry["bottle"]["stable"]["files"].get(tag)
+        require(isinstance(bottle, dict), f"Selected Bottle tag is absent from Core metadata: {tag}")
         checksum = bottle["sha256"]
         require(isinstance(checksum, str) and re.fullmatch(r"[0-9a-f]{64}", checksum)
                 and bottle["url"].startswith("https://ghcr.io/v2/homebrew/core/")
@@ -278,6 +285,7 @@ class Homebrew:
                 f"Expected an installed Core Bottle: {name}")
 
     def apply(self, approved):
+        require(self.supports_apply(), "Only plan is supported here; apply requires Linux ARM64 with Homebrew 7.0.20")
         target = approved["target"]
         current = self.plan(target)
         require(current == approved, "Plan changed; obtain a new approval")
@@ -386,13 +394,15 @@ def main():
             approved = load_approved(args.plan, args.sha256)
             return Homebrew().apply(approved)
         name = canonical_name(args.formula)
-        result = Homebrew().plan(name)
+        brew = Homebrew()
+        result = brew.plan(name)
         data = encoded(result)
         with tempfile.NamedTemporaryFile(prefix="homebrew-formula-", suffix=".json",
                                          delete=False) as output:
             output.write(data)
         print(json.dumps({"plan": output.name, "sha256": digest(data),
-                          "target": name, "changes": result["changes"],
+                          "target": name, "system": brew.system, "brew_version": brew.version,
+                          "apply_supported": brew.supports_apply(), "changes": result["changes"],
                           "notices": result["notices"]}, ensure_ascii=False))
         return 0
     except (Blocked, OSError, ValueError, KeyError, TypeError) as error:

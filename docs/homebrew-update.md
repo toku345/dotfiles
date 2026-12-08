@@ -78,6 +78,8 @@ python3 -I .agents/skills/homebrew-update/scripts/formula_update.py apply --plan
 
 補助コマンドは、承認後の再照合、実行、導入状態とリンクの検査を行います。対象外の環境と通常の一括更新は、以下の既存手順を使います。
 
+macOS または他の Linux 環境で補助コマンドを試すときは、利用者が `brew update` を済ませた後、対象を1件指定して `plan` を実行します。Homebrew が選んだ Bottle を公式メタデータと照合し、dry-run を判定できれば計画を表示します。結果が `apply_supported: false` の環境では試行は計画確認までです。Homebrew の prefix 配下の `gh` が利用できない場合や、見慣れない操作・警告が出た場合は理由を確認します。
+
 委任できるのは、導入済みの Formula を対象マシン向けの公式 `homebrew/core` Bottle で更新する名前指定の upgrade です。追加・更新される依存についても、対象マシン向けの公式 Core Bottle か確認します。通常の Formula は選択分をまとめて承認できます。[影響の大きい Formula](#高権限cli) や影響を判定できない Formula は、まとめて更新を依頼された場合も1件ずつ dry-run、明示承認、更新、検証まで進めます。`gh`、Codex、Claude Code、Cask、サードパーティ tap、ソースビルド、`brew update`、cleanup、trust 登録は利用者が端末で扱います。
 
 1. 利用者が対象マシンで `brew update` を済ませたことを確認します。同じマシンの `brew config` で管理設定が有効なことを確認します。特に `HOMEBREW_NO_AUTO_UPDATE`、`HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK`、`HOMEBREW_VERIFY_ATTESTATIONS` が有効で、`HOMEBREW_NO_VERIFY_ATTESTATIONS` が無効であることを確かめます。[`gh` と認証の事前確認](#dry-run-前に-gh-を確認する) も行い、確認できなければ利用者に案内します。

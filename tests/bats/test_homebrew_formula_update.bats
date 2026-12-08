@@ -8,12 +8,14 @@ setup() {
   python=$(python3 -I -c 'import sys; print(sys.executable)')
   export PREFIX="$BATS_TEST_TMPDIR/prefix" TRACE="$BATS_TEST_TMPDIR/trace"
   export HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR"
+  export FIXTURE_SYSTEM='Linux aarch64' FIXTURE_BREW='Homebrew 7.0.20'
+  export FIXTURE_BOTTLE_TAG=arm64_linux
   unset HOMEBREW_NO_VERIFY_ATTESTATIONS HOMEBREW_NO_ASK
   mkdir -p "$PREFIX"/{bin,Cellar,opt} "$HOME"
   export PATH="$PREFIX/bin:$PATH"
   cat > "$PREFIX/bin/uname" <<'EOF'
 #!/bin/sh
-printf '%s\n' 'Linux aarch64'
+printf '%s\n' "$FIXTURE_SYSTEM"
 EOF
   cat > "$PREFIX/bin/gh" <<'EOF'
 #!/bin/sh
@@ -30,7 +32,7 @@ set -eu
 printf 'brew %s\n' "$*" >> "$TRACE"
 checksum=$(printf '%064d' 0)
 case "$1" in
-    --version) echo 'Homebrew 7.0.20' ;;
+    --version) echo "$FIXTURE_BREW" ;;
     --prefix) echo "$PREFIX" ;;
     --cellar) echo "$PREFIX/Cellar" ;;
     config)
@@ -52,7 +54,7 @@ case "$1" in
         name=${!#}
         version=1.0.13
         [[ "$name" == mise ]] && version=2026.12.5
-        printf '{"formulae":[{"name":"%s","full_name":"%s","tap":"homebrew/core","pinned":false,"revision":0,"versions":{"stable":"%s"},"bottle":{"stable":{"files":{"arm64_linux":{"url":"https://ghcr.io/v2/homebrew/core/%s/blobs/sha256:%s","sha256":"%s","cellar":":any"}}}}}]}\n' "$name" "$name" "$version" "$name" "$checksum" "$checksum"
+        printf '{"formulae":[{"name":"%s","full_name":"%s","tap":"homebrew/core","pinned":false,"revision":0,"versions":{"stable":"%s"},"bottle":{"stable":{"files":{"%s":{"url":"https://ghcr.io/v2/homebrew/core/%s/blobs/sha256:%s","sha256":"%s","cellar":":any"}}}}}]}\n' "$name" "$name" "$version" "$FIXTURE_BOTTLE_TAG" "$name" "$checksum" "$checksum"
         ;;
     --cache)
         name=${!#}
@@ -61,7 +63,7 @@ case "$1" in
         if [[ -e "$PREFIX/source" ]]; then
             printf '%s/downloads/%s-%s.tar.gz\n' "$PREFIX" "$name" "$version"
         else
-            printf '%s/downloads/%s--%s.arm64_linux.bottle.tar.gz\n' "$PREFIX" "$name" "$version"
+            printf '%s/downloads/%s--%s.%s.bottle.tar.gz\n' "$PREFIX" "$name" "$version" "${FIXTURE_CACHE_TAG:-$FIXTURE_BOTTLE_TAG}"
         fi
         ;;
     upgrade)
@@ -184,7 +186,34 @@ assert_no_upgrade() {
   touch "$PREFIX/source"
   run "$python" -I "$runner" plan mise
   [ "$status" -eq 1 ]
-  [[ "$output" == *"No selected Linux ARM64 Bottle"* ]]
+  [[ "$output" == *"No selected Bottle"* ]]
+  run -1 grep -Fq 'brew upgrade' "$TRACE"
+}
+
+@test "macOS selects its Bottle from metadata and can plan but cannot apply" {
+  export FIXTURE_SYSTEM='Darwin arm64' FIXTURE_BREW='Homebrew 7.0.21'
+  export FIXTURE_BOTTLE_TAG=arm64_tahoe
+  make_plan
+  [[ "$output" == *'"tag": "arm64_tahoe"'* &&
+     "$output" == *'"brew_version": "Homebrew 7.0.21"'* &&
+     "$output" == *'"apply_supported": false'* ]]
+  apply_plan
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Only plan is supported here"* ]]
+  assert_no_upgrade
+  touch "$PREFIX/warning"
+  run "$python" -I "$runner" plan mise
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"pkgconf would be reinstalled"* ]]
+  assert_no_upgrade
+}
+
+@test "a cache Bottle tag absent from metadata blocks before dry-run" {
+  export FIXTURE_SYSTEM='Darwin arm64' FIXTURE_BOTTLE_TAG=arm64_tahoe
+  export FIXTURE_CACHE_TAG=arm64_sequoia
+  run "$python" -I "$runner" plan mise
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Selected Bottle tag is absent from Core metadata"* ]]
   run -1 grep -Fq 'brew upgrade' "$TRACE"
 }
 
