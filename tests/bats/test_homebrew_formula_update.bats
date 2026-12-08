@@ -137,7 +137,7 @@ assert_no_upgrade() {
   touch "$PREFIX/manifest"
   make_plan
   assert_no_upgrade
-  expected=$(sed -n '/^auth$\|^brew upgrade /p' "$TRACE")
+  expected=$(awk '/^auth$/ || /^brew upgrade /' "$TRACE")
   [ "$expected" = $'auth\nbrew upgrade --dry-run --formula mise' ]
   rm "$PREFIX/manifest"
   apply_plan
