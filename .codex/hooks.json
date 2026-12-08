@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 -B \"$(git rev-parse --show-toplevel)/.codex/hooks/co-dev-handoff.py\"",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 -B \"$(git rev-parse --show-toplevel)/scripts/hooks/co-dev-handoff.py\" --runtime codex",
             "timeout": 5
           }
         ]
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 -B \"$(git rev-parse --show-toplevel)/.codex/hooks/co-dev-handoff.py\"",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 -B \"$(git rev-parse --show-toplevel)/scripts/hooks/co-dev-handoff.py\" --runtime codex",
             "timeout": 5
           }
         ]

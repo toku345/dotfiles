@@ -5,8 +5,8 @@
 ## 配置原則
 
 - **runtime の入口**: `.claude/hooks/` と `.codex/hooks/` に置き、Stop の共通処理は `scripts/hooks/verify-on-stop-common.sh` に置く (プロジェクト共有 asset)
-- **配線**: `.claude/settings.local.json` (gitignored / machine-local) で行う
-- `.claude/settings.json` (プロジェクト共有) には書かない — hook 実行は machine-specific 依存 (bats / shellcheck / fish) を持つため、AGENTS.md の配置原則に従い local 限定とする
+- **配線**: 検証ループ用の hook (verify-on-stop / fish-syntax-check) は `.claude/settings.local.json` (gitignored / machine-local) で行う。hook 実行は machine-specific 依存 (bats / shellcheck / fish) を持つため local 限定とする。共有配線への移行は #542 で扱う
+- **例外**: [co-dev 引き渡し検査](#co-dev-引き渡し検査) だけは `.claude/settings.json` (git 管理) で共有配線する
 
 各スクリプトは対象ツール (bats / shellcheck / fish) が未インストールの環境では no-op で抜けるため、複数マシンで安全に共有できる。
 
@@ -34,9 +34,22 @@ CI の ShellCheck は `scripts/hooks/lint-shell-all.sh` で全対象を検査し
 
 PostToolUse `Edit|Write` hook。編集対象が `*.fish` の時だけ `fish -n` を実行し、構文エラー時は `decision: block` JSON を返す。
 
+### co-dev 引き渡し検査
+
+このリポジトリの Claude Code で使える任意の検査です。Codex 版 ([docs/codex.md](codex.md#dotfiles-の-co-dev-引き渡し検査)) と同じ `scripts/hooks/co-dev-handoff.py` を `--runtime claude` で起動し、合図・記録形式・表示は Codex と共通です。
+
+着手時に使うことを合意し、準備が整ったらユーザーが `co-dev 引き渡し` と入力します。エージェントはそのターンで引き渡し前の確認を行い、最終応答に利用例の試行結果を記録します。hook は必須項目がなければ一度だけ補足を求めます。検査を取り消すには、実行中のターンへの追加入力として `co-dev 引き渡し中止` を送ります。ターンそのものを中断する場合は Esc を使います。
+
+最後の hook 表示が `記録を確認（判定）` なら、記録の項目が揃っています。期待との照合はエージェントが行い、引き渡しの合意はユーザーが行います。hook の `PATH` に `python3` がない場合は検査を省略します。
+
+- **ターンの識別**: Claude Code の hook 入力には `turn_id` がないため `prompt_id` を使う。Claude Code 2.1.337 の実測で、UserPromptSubmit・Stop・Stop hook による再開後の Stop・実行中の追加入力が同じ `prompt_id` を持ち、次の入力で新しい値になることを確認した
+- **配線**: `.claude/settings.json` の UserPromptSubmit / Stop。対話型では workspace trust の承認後に有効になる。`claude -p` や SDK でも起動するが、合図と完全一致する入力以外では何もしない
+- **導入前の確認**: このファイルは以前 gitignore されていた (#286)。pull する前に各端末で `test -e .claude/settings.json && wc -c .claude/settings.json` を実行し、端末固有の設定が残っていれば退避してから取り込む。Linux sandbox が作った 0 バイトの placeholder なら削除してよい
+- **残リスク**: 配線先の `scripts/hooks/co-dev-handoff.py` は sandbox 内から書き換えられ、書き換えた内容は次の hook 起動で sandbox 外で実行される (`scripts/hooks/verify-on-stop-common.sh` や Codex の配線と同じ構造)。置き場所の見直しは #542 で検討する
+
 ## 配線方法
 
-`.claude/settings.local.json` に以下を追加 (既存キーは保持):
+検証ループ用の hook は `.claude/settings.local.json` に以下を追加 (既存キーは保持)。co-dev 引き渡し検査は `.claude/settings.json` で配線済みなので追加しない:
 
 ```json
 {
