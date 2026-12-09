@@ -657,6 +657,67 @@ gitleaks git . --no-banner --redact      # full history
    - Commit messages should explain sensitive changes
    - Monitor notifications for unexpected changes
 
+### GitHub CLI Token
+
+GitHub CLI (`gh`) の token は、期限付きにし、`workflow` scope を外して運用する。git の HTTPS 認証もこの token を使う。
+
+**理由**: `workflow` scope を持つ OAuth token は、`.github/workflows/` を直接書き換えられる。書き換えた workflow で、CI の secrets や OIDC で得たクラウド権限を持ち出せる。scope を外すと、この token が漏れても、AI エージェントが乗っ取られても、GitHub が `workflow` scope を要求する workflow ファイルの更新は拒否される。同じ内容の workflow が同じリポジトリの別ブランチにすでにある場合のように、scope なしで許可される更新もある。既存の workflow が実行するリポジトリ内のコードの改ざんや、別の認証経路は、これでは防げない。参考: [HCSEC-2026-64](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844) (HashiCorp の CI 侵害)。
+
+**期限付きにする効果と限界**: access token は短命で、gh は保存した refresh token で更新する。漏れた access token を悪用できる期間は短くなる。端末が侵害され、refresh token を取り出せる状態には効かない。保存先は `gh auth status` で確認する (通常は keyring。使えない環境では平文ファイルになることがある)。`--expiring` は発行の希望で、期限なしの token が返ることもある。
+
+**完了条件** (ログイン・scope の変更のたびに確認する)
+
+```bash
+gh auth status -h github.com --active   # Token scopes に workflow がなく、Token expires が表示されること
+```
+
+**workflow ファイルを変更した commit を push するとき**
+
+push が `refusing to allow an OAuth App to create or update workflow ... without workflow scope` で拒否されたら、その間だけ scope を付ける。push が失敗しても、必ず外して完了条件を確認する。
+
+```bash
+gh auth refresh -h github.com -s workflow                 # 付与 (ブラウザ認可)
+git push
+gh auth refresh -h github.com --remove-scopes workflow    # push の成否にかかわらず外す
+gh auth status -h github.com --active
+```
+
+`gh pr merge` で workflow ファイルを変更する PR (Dependabot による Actions 更新を含む) をマージするときも、同じく一時的に scope を付ける。通常の push、PR 作成、GitHub UI でのマージには影響しない。
+
+**ログインし直すとき**
+
+`gh auth login` は `workflow` scope を付けて発行することがある (gh 2.x で観測)。ログイン後に完了条件を確認し、付いていれば外す。
+
+```bash
+gh auth login -h github.com --expiring
+gh auth refresh -h github.com --remove-scopes workflow
+gh auth status -h github.com --active
+```
+
+**git credential helper**
+
+期限付き token は、git が gh から都度受け取る必要がある (`osxkeychain` に保存した token は期限切れになる)。helper の設定は chezmoi 管理外の `~/.config/git/config.local` に置く。`gh auth setup-git` や、`gh auth login` / `refresh` の対話で git 認証を許可すると、gh は chezmoi 管理下の `~/.config/git/config` に書き込み、次の `chezmoi apply` で消える。書き込まれた場合は削除し、次の設定に揃える。
+
+この節の helper 設定は macOS 向け。headless Linux は SSH で push する ([headless-linux-auth-setup.md](headless-linux-auth-setup.md))。helper には bootstrap が Homebrew で導入する gh を絶対パスで指定する。PATH や作業ディレクトリの mise 設定に左右されず、gh が無ければ認証が明確に失敗する。gh を mise に一本化する作業は [#528](https://github.com/toku345/dotfiles/issues/528) で扱い、helper のパスもそこで切り替える。
+
+```bash
+for host in github.com gist.github.com; do
+  git config --file ~/.config/git/config.local --unset-all "credential.https://$host.helper" 2>/dev/null
+  git config --file ~/.config/git/config.local "credential.https://$host.helper" ''
+  git config --file ~/.config/git/config.local --add "credential.https://$host.helper" '!/opt/homebrew/bin/gh auth git-credential'
+done
+git config --show-origin --get-regexp '^credential\.'   # helper が config.local からだけ読まれていること
+```
+
+設定の表示では認証まで確かめられない。`git credential fill` は helper が失敗しても askpass から資格情報を得ることがあるので、確認には使わない。github.com に対して解決される helper が指定の gh であることと、その gh が token を返すことを、token を表示せずに確認する。
+
+```bash
+git config --get-urlmatch credential.helper https://github.com   # !/opt/homebrew/bin/gh auth git-credential であること
+printf 'protocol=https\nhost=github.com\n\n' | /opt/homebrew/bin/gh auth git-credential get | grep -c '^password='   # 1 なら成功
+```
+
+gh を直接呼ぶと、git の対応状況を判定できないため `this git version cannot mark the expiring token as non-cacheable` の警告が出る。git 経由の呼び出しでは出ない。
+
 ### Machine Setup
 
 1. **New machine checklist**
