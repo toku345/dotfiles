@@ -38,17 +38,25 @@ case "$1" in
     config)
         printf '%s\n' 'HOMEBREW_NO_AUTO_UPDATE: set' \
           'HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: set' 'HOMEBREW_VERIFY_ATTESTATIONS: set'
+        if [[ "$FIXTURE_SYSTEM" == Darwin* ]]; then
+            printf 'macOS: %s\n' "${FIXTURE_MACOS:-26.2}-arm64"
+        fi
         ;;
     list)
         if [[ -e "$PREFIX/updated" ]]; then
             printf '%s' '{"formulae":[{"name":"mise","versions":["2026.12.4","2026.12.5"],"optlinked_version":"2026.12.5"}'
-            if [[ -e "$PREFIX/dependency" ]]; then
-                printf '%s' ',{"name":"libxv","versions":["1.0.13"],"optlinked_version":"1.0.13"}'
-            fi
-            printf '%s\n' ']}'
         else
-            printf '%s\n' '{"formulae":[{"name":"mise","versions":["2026.12.4"],"optlinked_version":"2026.12.4"}]}'
+            printf '%s' '{"formulae":[{"name":"mise","versions":["2026.12.4"],"optlinked_version":"2026.12.4"}'
         fi
+        if [[ -e "$PREFIX/updated" && -e "$PREFIX/dependency" ]]; then
+            printf '%s' ',{"name":"libxv","versions":["1.0.13"],"optlinked_version":"1.0.13"}'
+        elif [[ -e "$PREFIX/outdated_dependency" ]]; then
+            printf '%s' ',{"name":"libxv","versions":["1.0.12"],"optlinked_version":"1.0.12"}'
+        fi
+        if [[ -d "$PREFIX/Cellar/pkgconf/2.5.1" ]]; then
+            printf '%s' ',{"name":"pkgconf","versions":["2.5.1"],"optlinked_version":"2.5.1"}'
+        fi
+        printf '%s\n' ']}'
         ;;
     info)
         name=${!#}
@@ -78,8 +86,14 @@ LOG
             if [[ -e "$PREFIX/dependency" ]]; then
                 printf '%s\n' '==> Would install 1 dependency:' 'libxv 1.0.13'
             fi
+            if [[ -e "$PREFIX/outdated_dependency" ]]; then
+                printf '%s\n' '==> Would upgrade 1 dependency:' 'libxv 1.0.12 -> 1.0.13'
+            fi
             if [[ -e "$PREFIX/warning" ]]; then
                 printf '%s\n' 'Warning: pkgconf would be reinstalled' >&2
+            fi
+            if [[ -e "$PREFIX/pkgconf_warning" ]]; then
+                printf '%s\n' 'Warning: pkgconf would be reinstalled due to macOS version mismatch' >&2
             fi
             cat <<'LOG'
 ==> Would upgrade 1 requested outdated package
@@ -88,6 +102,11 @@ LOG
             printf '%s\n' 'Warning: `$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK` is set: not checking for outdated' \
               'dependents or dependents with broken linkage!' >&2
         else
+            if [[ -e "$PREFIX/reinstall_pkgconf" ]]; then
+                receipt="$PREFIX/Cellar/pkgconf/2.5.1/INSTALL_RECEIPT.json"
+                cp "$receipt" "$receipt.replacement"
+                mv "$receipt.replacement" "$receipt"
+            fi
             mkdir -p "$PREFIX/Cellar/mise/2026.12.5"
             printf '%s\n' '{"poured_from_bottle":true,"source":{"tap":"homebrew/core"}}' > "$PREFIX/Cellar/mise/2026.12.5/INSTALL_RECEIPT.json"
             ln -s "$PREFIX/Cellar/mise/2026.12.5" "$PREFIX/opt/mise"
@@ -131,6 +150,18 @@ apply_plan() {
 
 assert_no_upgrade() {
   run -1 grep -Fxq 'brew upgrade --formula mise' "$TRACE"
+}
+
+mac_fixture() {
+  export FIXTURE_SYSTEM='Darwin arm64' FIXTURE_BOTTLE_TAG=arm64_tahoe
+}
+
+install_pkgconf() {
+  local keg="$PREFIX/Cellar/pkgconf/2.5.1"
+  mkdir -p "$keg"
+  ln -sfn "$keg" "$PREFIX/opt/pkgconf"
+  pkgconf_receipt="$keg/INSTALL_RECEIPT.json"
+  printf '{"built_on":{"os_version":"macOS %s"}}\n' "$1" > "$pkgconf_receipt"
 }
 
 @test "plan checks auth first and apply tolerates only the known manifest display difference" {
@@ -190,21 +221,117 @@ assert_no_upgrade() {
   run -1 grep -Fq 'brew upgrade' "$TRACE"
 }
 
-@test "macOS selects its Bottle from metadata and can plan but cannot apply" {
-  export FIXTURE_SYSTEM='Darwin arm64' FIXTURE_BREW='Homebrew 7.0.21'
-  export FIXTURE_BOTTLE_TAG=arm64_tahoe
+@test "Apple Silicon applies one official Bottle and checks the target and prefix" {
+  mac_fixture
+  install_pkgconf 26.0
   make_plan
   [[ "$output" == *'"tag": "arm64_tahoe"'* &&
-     "$output" == *'"brew_version": "Homebrew 7.0.21"'* &&
-     "$output" == *'"apply_supported": false'* ]]
+     "$output" == *'"apply_supported": true'* ]]
+  apply_plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"changed": ["mise"]'* ]]
+  expected=$(awk '/^brew upgrade / || /^brew linkage /' "$TRACE")
+  [ "$expected" = $'brew upgrade --dry-run --formula mise\nbrew upgrade --dry-run --formula mise\nbrew upgrade --formula mise\nbrew linkage --test mise\nbrew linkage --test' ]
+}
+
+@test "Apple Silicon can preview either dependency operation but never applies it" {
+  mac_fixture
+  make_plan
+  touch "$PREFIX/dependency"
+  apply_plan
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no dependency changes"* ]]
+  make_plan
+  [[ "$output" == *'"apply_supported": false'* && "$output" == *'"install dependency"'* ]]
+  apply_plan
+  [ "$status" -eq 1 ]
+  rm "$PREFIX/dependency"
+  touch "$PREFIX/outdated_dependency"
+  make_plan
+  [[ "$output" == *'"apply_supported": false'* && "$output" == *'"upgrade dependency"'* ]]
+  apply_plan
+  [ "$status" -eq 1 ]
+  assert_no_upgrade
+}
+
+@test "a pkgconf reinstall warning blocks apply even with a matching receipt" {
+  mac_fixture
+  install_pkgconf 26.0
+  make_plan
+  touch "$PREFIX/pkgconf_warning"
+  apply_plan
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"pkgconf would be reinstalled due to macOS version mismatch"* ]]
+  make_plan
+  [[ "$output" == *'"apply_supported": false'* ]]
+  assert_no_upgrade
+}
+
+@test "macOS and pkgconf receipt changes invalidate approval" {
+  mac_fixture
+  install_pkgconf 26.0
+  make_plan
+  export FIXTURE_MACOS=26.3
+  apply_plan
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Plan changed"* ]]
+  export FIXTURE_MACOS=26.2
+  install_pkgconf 26.1
+  apply_plan
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Plan changed"* ]]
+  export FIXTURE_MACOS=27.0
+  make_plan
+  [[ "$output" == *'"apply_supported": false'* && "$output" == *"different macOS major version"* ]]
+  rm "$pkgconf_receipt"
+  make_plan
+  [[ "$output" == *'"apply_supported": false'* && "$output" == *"pkgconf state unverified"* ]]
+  assert_no_upgrade
+}
+
+@test "same-version pkgconf reinstall is detected even after a partial upgrade" {
+  mac_fixture
+  install_pkgconf 26.0
+  make_plan
+  touch "$PREFIX/reinstall_pkgconf" "$PREFIX/partial"
+  apply_plan
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'"upgrade_exit": 12'* && "$output" == *'"changed": ["mise", "pkgconf"]'* &&
+     "$output" == *"differ from the approved plan"* ]]
+  grep -Fxq 'brew linkage --test mise pkgconf' "$TRACE"
+  grep -Fxq 'brew linkage --test' "$TRACE"
+}
+
+@test "Homebrew version drift and Intel macOS keep apply disabled" {
+  mac_fixture
+  make_plan
+  export FIXTURE_BREW='Homebrew 7.0.21'
   apply_plan
   [ "$status" -eq 1 ]
   [[ "$output" == *"Only plan is supported here"* ]]
+  make_plan
+  [[ "$output" == *'"tag": "arm64_tahoe"'* && "$output" == *'"apply_supported": false'* ]]
+  export FIXTURE_SYSTEM='Darwin x86_64' FIXTURE_BREW='Homebrew 7.0.20' FIXTURE_BOTTLE_TAG=tahoe
+  make_plan
+  [[ "$output" == *'"apply_supported": false'* ]]
   assert_no_upgrade
-  touch "$PREFIX/warning"
-  run "$python" -I "$runner" plan mise
+}
+
+@test "schema 1 requires a new plan and approval" {
+  mac_fixture
+  make_plan
+  plan_sha=$("$python" -I -c '
+import hashlib, json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+plan = json.loads(path.read_bytes())
+plan["schema"] = 1
+data = json.dumps(plan).encode()
+path.write_bytes(data)
+print(hashlib.sha256(data).hexdigest())
+' "$plan_file")
+  apply_plan
   [ "$status" -eq 1 ]
-  [[ "$output" == *"pkgconf would be reinstalled"* ]]
+  [[ "$output" == *"Unsupported plan format"* ]]
   assert_no_upgrade
 }
 

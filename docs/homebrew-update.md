@@ -69,16 +69,18 @@ sandbox 内で認証情報を読めない、未ログインと表示される、
 
 このリポジトリのセッションでエージェントに頼む場合は、Claude Code の `/homebrew-update` または Codex の `$homebrew-update` を使います。「選んだ Formula の更新も任せたい」と頼めます。 [スキルの正本](../.agents/skills/homebrew-update/SKILL.md)
 
-Linux ARM64 の Homebrew 7.0.20 で単一の Formula を委任するときは、このチェックアウトで次の補助コマンドを使います。利用者が `brew update` を済ませた後、エージェントが計画に含まれる対象・版・依存とリリース情報を確認し、利用者の明示承認後に、提示した計画ファイルと SHA-256 をそのまま渡します。生成済みファイルは編集せず、計画が変わった場合は新しい計画を提示します。補助コマンドが停止した場合は理由を確認し、同じ更新を別の実行方法で自動再試行しません。
+Linux ARM64 または Apple Silicon の Homebrew 7.0.20 で単一の Formula を委任するときは、このチェックアウトで次の補助コマンドを使います。利用者が `brew update` を済ませた後、エージェントが計画に含まれる対象・版・依存とリリース情報を確認します。`apply_supported` が `true` なら、利用者の明示承認後に提示した計画ファイルと SHA-256 をそのまま渡します。生成済みファイルは編集せず、計画が変わった場合や旧形式のファイルを使っていた場合は、計画を取り直して承認を得ます。
 
 ```sh
 python3 -I .agents/skills/homebrew-update/scripts/formula_update.py plan FORMULA
 python3 -I .agents/skills/homebrew-update/scripts/formula_update.py apply --plan PLAN_FILE --sha256 SHA256
 ```
 
-補助コマンドは、承認後の再照合、実行、導入状態とリンクの検査を行います。対象外の環境と通常の一括更新は、以下の既存手順を使います。
+Apple Silicon で実行できるのは、依存の追加・更新がなく、対象が `pkgconf` 以外の計画です。Homebrew が `pkgconf` の再導入を予告した場合や、導入済みの `pkgconf` が別のメジャー版の macOS 向けにビルドされていた場合、導入記録を確認できない場合は実更新を保留します。
 
-macOS または他の Linux 環境で補助コマンドを試すときは、利用者が `brew update` を済ませた後、対象を1件指定して `plan` を実行します。Homebrew が選んだ Bottle を公式メタデータと照合し、dry-run を判定できれば計画を表示します。結果が `apply_supported: false` の環境では試行は計画確認までです。Homebrew の prefix 配下の `gh` が利用できない場合や、見慣れない操作・警告が出た場合は理由を確認します。
+補助コマンドは実行直前に新しい計画を承認済みの計画と照合し、実行後に導入状態と対象・全体のリンクを検査します。Apple Silicon では `pkgconf` の同じ版での再導入も、導入記録の変化から計画外として報告します。`apply_supported: false` の場合は `apply_blockers` の理由を伝えます。補助コマンドが停止した場合も、理由を確認して同じ更新を別の実行方法で自動再試行しません。
+
+他の対応 macOS・Linux 環境でも、`plan` で Homebrew が選んだ Bottle を公式メタデータと照合し、計画を確認できます。補助コマンドを使わない環境や通常の一括更新には、以下の手順を使います。
 
 委任できるのは、導入済みの Formula を対象マシン向けの公式 `homebrew/core` Bottle で更新する名前指定の upgrade です。追加・更新される依存についても、対象マシン向けの公式 Core Bottle か確認します。通常の Formula は選択分をまとめて承認できます。[影響の大きい Formula](#高権限cli) や影響を判定できない Formula は、まとめて更新を依頼された場合も1件ずつ dry-run、明示承認、更新、検証まで進めます。`gh`、Codex、Claude Code、Cask、サードパーティ tap、ソースビルド、`brew update`、cleanup、trust 登録は利用者が端末で扱います。
 

@@ -15,7 +15,12 @@ import sys
 import tempfile
 
 
-APPLY_PLATFORM = ("Linux aarch64", "Homebrew 7.0.20")
+APPLY_VERSION = "Homebrew 7.0.20"
+APPLY_SYSTEMS = {"Linux aarch64", "Darwin arm64"}
+APPLY_PLATFORM_BLOCKER = (
+    f"Only plan is supported here; apply requires Linux ARM64 or Apple Silicon with {APPLY_VERSION}"
+)
+PLAN_SCHEMA = 2
 PLAN_SYSTEMS = {"Darwin arm64", "Darwin x86_64", "Linux aarch64", "Linux x86_64"}
 NAME = r"[a-z0-9][a-z0-9+_.@-]*"
 VERSION = r"[A-Za-z0-9][A-Za-z0-9+_.@-]*"
@@ -29,6 +34,7 @@ DEPENDENT_WARNING = (
     'Warning: `$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK` is set: not checking for outdated',
     "dependents or dependents with broken linkage!",
 )
+PKGCONF_WARNING = "Warning: pkgconf would be reinstalled due to macOS version mismatch"
 MANIFEST_HEADER = "==> Downloading bottle manifests"
 INSTALL = "install dependency"
 UPGRADE = "upgrade dependency"
@@ -74,7 +80,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def parse_plan(stdout, stderr, target):
+def parse_plan(stdout, stderr, target, *, macos):
     changes, manifests, notices = {}, [], []
     section, remaining = None, 0
     seen_sections = set()
@@ -88,6 +94,9 @@ def parse_plan(stdout, stderr, target):
                 require(next(lines, None) == DEPENDENT_WARNING[1],
                         "Incomplete dependents diagnostic")
                 notices.append("\n".join(DEPENDENT_WARNING))
+                continue
+            if macos and line == PKGCONF_WARNING:
+                notices.append(line)
                 continue
             if line == MANIFEST_HEADER:
                 reading_manifest = True
@@ -151,6 +160,8 @@ class Homebrew:
         self.config = self.read("config").splitlines()
         require(all(f"HOMEBREW_{key}: set" in self.config for key in POLICY),
                 "Required Homebrew settings are not effective")
+        macos_lines = [line for line in self.config if line.startswith("macOS: ")]
+        self.macos = macos_lines[0].removeprefix("macOS: ") if len(macos_lines) == 1 else None
         self.config = sorted(line for line in self.config if line.startswith("HOMEBREW_"))
         forbidden = ("NO_VERIFY_ATTESTATIONS", "BUILD_FROM_SOURCE", "BUILD_BOTTLE",
                      "FORCE_BOTTLE", "NO_INSTALL_FROM_API", "NO_ASK")
@@ -174,8 +185,8 @@ class Homebrew:
     def command(self, *args):
         return invoke([self.brew, *args], self.env)
 
-    def supports_apply(self):
-        return (self.system, self.version) == APPLY_PLATFORM
+    def supports_apply_platform(self):
+        return self.system in APPLY_SYSTEMS and self.version == APPLY_VERSION
 
     def read(self, *args):
         result = self.command(*args)
@@ -241,6 +252,21 @@ class Homebrew:
         canonical_name(name)
         before = self.inventory()
         require(name in before, f"Formula is not installed under its canonical name: {name}")
+        blockers = []
+        supported_platform = self.supports_apply_platform()
+        mac_apply = supported_platform and self.system == "Darwin arm64"
+        if not supported_platform:
+            blockers.append(APPLY_PLATFORM_BLOCKER)
+        pkgconf = None
+        if mac_apply:
+            try:
+                current_os = re.fullmatch(r"([0-9]+)(?:\.[0-9]+)+-\S+", self.macos or "")
+                require(current_os, "macOS version unverified")
+                pkgconf = self.pkgconf_receipt(before)
+                if pkgconf and pkgconf["os_major"] != current_os[1]:
+                    blockers.append("pkgconf was built on a different macOS major version")
+            except (Blocked, OSError, ValueError, TypeError) as error:
+                blockers.append(f"macOS or pkgconf state unverified: {error}")
         root = self.metadata(name)
         # Check the requested Bottle before Homebrew can evaluate the upgrade.
         revision = f"_{root['revision']}" if root["revision"] else ""
@@ -248,7 +274,8 @@ class Homebrew:
         result = self.command("upgrade", "--dry-run", "--formula", name)
         require(result.returncode == 0, f"Dry-run failed: {display(result.stderr + result.stdout)}")
         try:
-            changes, notices = parse_plan(result.stdout, result.stderr, name)
+            changes, notices = parse_plan(result.stdout, result.stderr, name,
+                                          macos=self.system.startswith("Darwin "))
         except Blocked:
             print(display(result.stdout + result.stderr), end="", file=sys.stderr)
             raise
@@ -261,8 +288,19 @@ class Homebrew:
             entry = root if formula == name else self.metadata(formula)
             change["bottle"] = self.bottle(formula, change["new"], entry)
         require(self.inventory() == before, "Installed Formulae changed during planning")
-        return {"schema": 1, "target": name, "environment": self.environment(),
-                "inventory": before, "changes": changes, "notices": notices}
+        if PKGCONF_WARNING in notices:
+            blockers.append(PKGCONF_WARNING)
+        if mac_apply:
+            if changes.keys() != {name}:
+                blockers.append("macOS apply requires a single Formula with no dependency changes")
+            if name == "pkgconf":
+                blockers.append("macOS apply does not delegate pkgconf updates")
+            if not blockers:
+                require(self.pkgconf_receipt(before) == pkgconf,
+                        "pkgconf receipt changed during planning")
+        return {"schema": PLAN_SCHEMA, "target": name, "environment": self.environment(),
+                "inventory": before, "changes": changes, "notices": notices,
+                "apply_blockers": blockers, "macos": self.macos, "pkgconf": pkgconf}
 
     def linkage(self, *names):
         env = dict(self.env, HOMEBREW_DEVELOPER="1")
@@ -276,18 +314,47 @@ class Homebrew:
                                               (result.returncode == 1 and advisory)),
                 "undeclared_only": advisory}
 
-    def verify_keg(self, name, version):
+    def active_keg(self, name, version):
         keg = (self.prefix / "opt" / name).resolve(strict=True)
         require(keg == self.cellar.resolve() / name / version, f"Active keg differs: {name}")
+        return keg
+
+    def pkgconf_receipt(self, inventory):
+        if "pkgconf" not in inventory:
+            return None
+        entry = inventory["pkgconf"]
+        version = entry.get("optlinked_version")
+        require(isinstance(version, str) and re.fullmatch(VERSION, version)
+                and version in entry["versions"],
+                "Active pkgconf version unverified")
+        # Homebrew reads the opt-linked receipt first and falls back to other kegs.
+        # Delegate only when the first choice is verifiable.
+        require((self.prefix / "opt" / "pkgconf").is_symlink(), "Active pkgconf link unverified")
+        path = self.active_keg("pkgconf", version) / "INSTALL_RECEIPT.json"
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as receipt:
+            info = os.fstat(receipt.fileno())
+            require(stat.S_ISREG(info.st_mode), "pkgconf receipt is not a regular file")
+            data = receipt.read()
+        tab = json.loads(data)
+        built_on = tab.get("built_on") if isinstance(tab, dict) else None
+        os_version = built_on.get("os_version") if isinstance(built_on, dict) else None
+        match = re.fullmatch(r"(?:macOS )?([0-9]+)(?:\.[0-9]+)*", os_version or "")
+        require(match, "pkgconf receipt does not identify its macOS major version")
+        return {"os_major": match[1], "sha256": digest(data), "device": info.st_dev,
+                "inode": info.st_ino, "mtime_ns": info.st_mtime_ns, "ctime_ns": info.st_ctime_ns}
+
+    def verify_keg(self, name, version):
+        keg = self.active_keg(name, version)
         receipt = json.loads((keg / "INSTALL_RECEIPT.json").read_text())
         require(receipt.get("poured_from_bottle") is True
                 and receipt["source"]["tap"] == "homebrew/core",
                 f"Expected an installed Core Bottle: {name}")
 
     def apply(self, approved):
-        require(self.supports_apply(), "Only plan is supported here; apply requires Linux ARM64 with Homebrew 7.0.20")
+        require(self.supports_apply_platform(), APPLY_PLATFORM_BLOCKER)
         target = approved["target"]
         current = self.plan(target)
+        require(not current["apply_blockers"], "; ".join(current["apply_blockers"]))
         require(current == approved, "Plan changed; obtain a new approval")
 
         def interrupt(signum, frame):
@@ -308,6 +375,7 @@ class Homebrew:
     def verify_after(self, plan, status):
         expected = plan["changes"]
         before = plan["inventory"]
+        mac_apply = self.system == "Darwin arm64"
         errors = []
         try:
             after = self.inventory()
@@ -317,6 +385,12 @@ class Homebrew:
             after, changed = None, set()
             errors.append(f"Installed state unverified: {error}")
         if after is not None:
+            if mac_apply:
+                try:
+                    if self.pkgconf_receipt(after) != plan["pkgconf"]:
+                        changed.add("pkgconf")
+                except (OSError, Blocked, ValueError, TypeError) as error:
+                    errors.append(f"pkgconf receipt unverified: {error}")
             if changed != expected.keys():
                 errors.append("Changed Formulae differ from the approved plan")
             for name in sorted(changed & expected.keys()):
@@ -331,9 +405,10 @@ class Homebrew:
                 except (OSError, Blocked, ValueError, KeyError, TypeError) as error:
                     errors.append(str(error))
         links = {}
-        if changed or after is None:
-            # When read-back fails, still inspect the planned targets and the prefix.
-            candidates = sorted(name for name in (changed or expected)
+        if changed or after is None or mac_apply:
+            # On macOS, inspect the planned target even if only pkgconf changed.
+            targets = changed | expected.keys() if mac_apply else changed or expected
+            candidates = sorted(name for name in targets
                                 if re.fullmatch(NAME, name) and name not in RESERVED)
             for label, names in (("targets", candidates), ("all", [])):
                 if label == "targets" and not names:
@@ -374,7 +449,7 @@ def load_approved(path, sha256):
         raw = plan.read()
     require(digest(raw) == sha256, "Approved SHA-256 does not match the plan")
     approved = json.loads(raw)
-    require(isinstance(approved, dict) and approved.get("schema") == 1
+    require(isinstance(approved, dict) and approved.get("schema") == PLAN_SCHEMA
             and isinstance(approved.get("target"), str), "Unsupported plan format")
     canonical_name(approved["target"])
     return approved
@@ -402,7 +477,8 @@ def main():
             output.write(data)
         print(json.dumps({"plan": output.name, "sha256": digest(data),
                           "target": name, "system": brew.system, "brew_version": brew.version,
-                          "apply_supported": brew.supports_apply(), "changes": result["changes"],
+                          "apply_supported": not result["apply_blockers"],
+                          "apply_blockers": result["apply_blockers"], "changes": result["changes"],
                           "notices": result["notices"]}, ensure_ascii=False))
         return 0
     except (Blocked, OSError, ValueError, KeyError, TypeError) as error:
