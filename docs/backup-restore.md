@@ -138,17 +138,7 @@ git push backup main
    brew install chezmoi age bash uv
    ```
 
-2. **SSH鍵の設定**
-   ```bash
-   # 新規作成
-   ssh-keygen -t ed25519 -C "your_email@example.com"
-
-   # 生成された公開鍵をGitHubに追加
-   cat ~/.ssh/id_ed25519.pub
-   # → GitHubの Settings > SSH and GPG keys で追加
-   ```
-
-3. **リポジトリのクローンとage鍵の復元**
+2. **リポジトリのクローンとage鍵の復元**
    ```bash
    # リポジトリをクローン
    chezmoi init toku345
@@ -162,7 +152,7 @@ git push backup main
    chmod 600 ~/key.txt
    ```
 
-4. **dotfilesの適用**
+3. **dotfilesの適用**
 
    初回 status/diff/apply 前に、以下の setup で uv 管理の専用 Python と依存を準備します。[準備・更新手順](codex.md#初回準備依存更新)も参照してください。
 
@@ -181,7 +171,25 @@ git push backup main
    chezmoi apply -v
    ```
 
-   適用後は `~/.homebrew/brew.env` によりBottle attestationが有効になります。後続のHomebrew操作前に `gh auth status` を確認し、未認証なら `gh auth login -h github.com` を実行してください。日常の更新は [Homebrew 更新手順](homebrew-update.md) に従います。
+   適用後は `~/.homebrew/brew.env` によりBottle attestationが有効になります。後続のHomebrew操作前に `gh auth status` を確認し、未認証なら `gh auth login -h github.com --expiring` を実行してください。ログイン後の `workflow` scope の除去と、macOS での git credential helper の設定は [security.md の GitHub CLI Token](security.md#github-cli-token) に従います。日常の更新は [Homebrew 更新手順](homebrew-update.md) に従います。
+
+4. **SSH鍵の設定（macOS）**
+
+   `chezmoi apply` で配置される `~/.ssh/config` が `~/.ssh/config.local` を読み込むので、この手順は適用後に行います。秘密鍵はディスクに置かず、1Password の SSH agent で管理します。`~/.ssh` には公開鍵だけを置きます。headless Linux は [headless-linux-auth-setup.md](headless-linux-auth-setup.md) の手順に従います。
+
+   - 1Password の Settings > Developer で「Use the SSH agent」を有効にする
+   - 1Password で接続先ごとに SSH Key アイテムを作る（既存の鍵を移す場合は Import a Key File）
+   - 各アイテムの公開鍵を `~/.ssh/<name>.pub` として保存し、接続先に登録する
+   - chezmoi 管理外の `~/.ssh/config.local` で、接続先ごとに agent と公開鍵を指定する
+
+   ```
+   Host <host>
+     IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+     IdentityFile ~/.ssh/<name>.pub
+     IdentitiesOnly yes
+   ```
+
+   確認: `ssh -v <host> exit 2>&1 | grep -E 'Offering|Server accepts key|Authenticated'` で、意図した公開鍵が `explicit agent` から提示され、`Server accepts key` と `Authenticated` が出ること。
 
 5. **追加セットアップ**
    - [README.md](../README.md)の「Additional Setup」セクションを参照
@@ -189,7 +197,7 @@ git push backup main
 
 #### Linux ホスト (Ubuntu / DGX OS) の場合
 
-上記 1〜4 の手順で `Homebrew` を `Linuxbrew` に読み替え、apt による前提パッケージの導入と組み合わせます。復旧に必要な 3 要素（GitHub アカウント / 1Password / key.txt.age のパスワード）は macOS と共通です。
+上記 1〜3 の手順で `Homebrew` を `Linuxbrew` に読み替え (SSH 鍵と git の認証は、手順 4 と HTTPS の credential helper ではなく [headless-linux-auth-setup.md](headless-linux-auth-setup.md) に従う。HTTPS で clone した `~/.local/share/chezmoi` は、SSH 鍵の設定後に `git remote set-url origin git@github.com:toku345/dotfiles.git` で SSH に切り替える)、apt による前提パッケージの導入と組み合わせます。復旧に必要な 3 要素（GitHub アカウント / 1Password / key.txt.age のパスワード）は macOS と共通です。
 
 Linux 固有の詳細手順は [docs/linux-setup.md](linux-setup.md) を参照してください。要約すると:
 

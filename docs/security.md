@@ -721,7 +721,8 @@ gh を直接呼ぶと、git の対応状況を判定できないため `this git
 ### Machine Setup
 
 1. **New machine checklist**
-   - Clone repository via SSH (not HTTPS)
+   - Clone repository via HTTPS (`chezmoi init toku345`); authenticate pushes through the gh credential helper (see [GitHub CLI Token](#github-cli-token))
+   - On macOS, keep SSH private keys in the 1Password SSH agent, not on disk (see [backup-restore.md](./backup-restore.md))
    - Decrypt `key.txt.age` to `~/key.txt`
    - Set permissions: `chmod 600 ~/key.txt`
    - Verify: `chezmoi diff` works
