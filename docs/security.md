@@ -711,8 +711,7 @@ printf 'protocol=https\nhost=github.com\n\n' | /opt/homebrew/bin/gh auth git-cre
 ### Machine Setup
 
 1. **New machine checklist**
-   - Clone repository via HTTPS (`chezmoi init toku345`); authenticate pushes through the gh credential helper (see [GitHub CLI Token](#github-cli-token))
-   - On macOS, keep SSH private keys in the 1Password SSH agent, not on disk (see [backup-restore.md](./backup-restore.md))
+   - Clone via HTTPS (`chezmoi init toku345`); set up gh and SSH auth per [backup-restore.md](./backup-restore.md) step 4 (no private keys on disk)
    - Decrypt `key.txt.age` to `~/key.txt`
    - Set permissions: `chmod 600 ~/key.txt`
    - Verify: `chezmoi diff` works
