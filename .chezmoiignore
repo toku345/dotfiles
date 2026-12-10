@@ -16,13 +16,6 @@ scripts
 .config/herdr-app/mods/*/gpui-kit.d.ts
 .config/herdr-app/mods/*/jsconfig.json
 
-# Fugu: opt-in per machine (enable the codexFugu data key)
-{{ if not (index . "codexFugu") }}
-.codex-fugu
-.codex-fugu/**
-.chezmoiscripts/check-codex-fugu-static-conflicts.sh
-{{ end }}
-
 # Linux: exclude macOS-only configs and scripts
 {{ if ne .chezmoi.os "darwin" }}
 .config/karabiner

@@ -83,11 +83,11 @@ Claude の credential 系 `Read` / `Edit` deny は維持する。Codex の works
 
 管理元では JSON/TOML の parse、Claude の permission verifier と negative tests、`codex execpolicy check` を使う既存 Bats を実行する。execpolicy check は候補コマンドを実行せず判定だけを確認する。主要更新操作が `prompt`、`git status` / `gh pr view` 等が新たな `prompt` に巻き込まれないことと、重なる `allow` より `prompt` が優先されることを確認する。Bats を変更した場合は `bats tests/bats/` 全体を実行し、skip / 失敗を含めて報告する。
 
-Fugu は `AGENTS.md` と `rules/managed.rules` を通常版への symlink で共有するため、通常版への配置は Fugu にも影響する。利用可能なら専用 CLI でも隔離 fixture の同じ execpolicy 判定を確認する。Fugu の自動審査は Sakana API 側を使う構成であり、通常版と同じ審査モデル・結果とはみなさない。静的なルール判定は API による自動審査や承認 UI の実動確認を代替しない。Fugu の構成詳細は [Codex 設定](codex.md) を参照。
+codex-fugu は廃止した。`managed.rules` を `~/.codex-fugu` へ共有しない。残っている symlink は、末尾に `/` を付けずに外す。リンク先の `~/.codex` は消さない。`~/.codex/.env` では `SAKANA_API_KEY` の行だけを消し、値を表示したりログに残したりしない。手順は [codex-fugu の廃止](codex.md#codex-fugu-の廃止) を参照する。
 
 live apply は [AGENTS.md の Chezmoi Operations](../AGENTS.md#chezmoi-operations) に従う。source の絶対パス・HEAD・manifest と対象パスを確定し、raw diff と評価対象をレビューしてから target-scoped diff / dry-run を確認する。既存 target の内容・mode・symlink をバックアップし、対象と操作の明示承認後にのみ反映する。worktree では source を常に明示し、script 実行は別途承認がなければ除外する。直前の manifest 再比較で変化があれば停止する。
 
-配置後は対象の read-back と選択 source との差分を確認し、実効設定は新規セッションで確認する。`managed.rules` の復元は共有元1ファイルを戻すことで通常版と Fugu の両方に作用する。指示文・Claude settings はそれぞれのバックアップから戻す。管理外 `default.rules` の清掃・復元は独立した作業として扱い、検証状態を維持したか復元したかまで報告する。
+配置後は対象の read-back と選択 source との差分を確認し、実効設定は新規セッションで確認する。`managed.rules` の復元は `~/.codex/rules/managed.rules` を戻す。指示文・Claude settings はそれぞれのバックアップから戻す。管理外 `default.rules` の清掃・復元は独立した作業として扱い、検証状態を維持したか復元したかまで報告する。
 
 ## 公式資料
 
