@@ -64,22 +64,24 @@ assert_target_runtime() {
   assert_target_runtime "$target"
 }
 
-@test "Codex configured hook commands select Homebrew Bash" {
-  local command target commands count=0
-  cd "$CLAUDE_PROJECT_DIR"
-  commands=$("$JQ_BIN" -r '.hooks[][] .hooks[].command' "$REPO_ROOT/.codex/hooks.json")
-  while IFS= read -r command; do
-    : > "$BASH_RUNTIME_LOG"
-    run -0 env PATH="/usr/bin:/bin:$PATH" /bin/sh -c "$command" <<<'{}'
-    if [[ "$command" == *fish-syntax-check.sh* ]]; then
-      target="$CLAUDE_PROJECT_DIR/.codex/hooks/fish-syntax-check.sh"
+assert_codex_bash_hook_runtime() {
+  local event="$1" target="$2" command
+  command=$("$JQ_BIN" -er --arg event "$event" --arg target "$target" '
+    [.hooks[$event][]?.hooks[]?.command | strings | select(contains($target))]
+    | if length == 1 then .[0]
     else
-      target="$CLAUDE_PROJECT_DIR/.codex/hooks/verify-on-stop.sh"
-    fi
-    assert_target_runtime "$target"
-    count=$((count + 1))
-  done <<< "$commands"
-  [[ "$count" -eq 2 ]]
+      error("expected one \($event) command for \($target), found \(length)")
+    end
+  ' "$REPO_ROOT/.codex/hooks.json") || return 1
+  : > "$BASH_RUNTIME_LOG"
+  run -0 env PATH="/usr/bin:/bin:$PATH" /bin/sh -c "$command" <<<'{}'
+  assert_target_runtime "$CLAUDE_PROJECT_DIR/$target"
+}
+
+@test "Codex configured hook commands select Homebrew Bash" {
+  cd "$CLAUDE_PROJECT_DIR"
+  assert_codex_bash_hook_runtime PostToolUse .codex/hooks/fish-syntax-check.sh
+  assert_codex_bash_hook_runtime Stop .codex/hooks/verify-on-stop.sh
 }
 
 @test "documented Claude hook commands select Homebrew Bash" {

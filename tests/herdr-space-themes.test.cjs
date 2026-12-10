@@ -28,6 +28,18 @@ test('themes share one terminal palette and differ only in the tinted surfaces',
   for (const key of TINTED) assert.equal(new Set(COLORS.map(c => themes[c].colors[key])).size, COLORS.length, key);
 });
 
+test('tinted surfaces mix moss 35% toward the space color, then 25% toward black', () => {
+  // moss as Herdr 0.1.20 resolves it; space colors match the space icons.
+  const MOSS = { chrome: '#0e1311', canvas: '#121815', raised: '#2a302e' };
+  const SPACE = { ansi1: '#d9649a', ansi2: '#3fae6a', ansi3: '#e3814f', ansi4: '#5b8def', ansi5: '#8b7cf6', ansi6: '#22a99a' };
+  const channel = (hex, i) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
+  const mix = (base, ink, weight) => '#' + [0, 1, 2]
+    .map(i => Math.round(channel(base, i) + (channel(ink, i) - channel(base, i)) * weight).toString(16).padStart(2, '0')).join('');
+  for (const c of COLORS) {
+    for (const key of TINTED) assert.equal(themes[c].colors[key], mix(mix(MOSS[key], SPACE[c], 0.35), '#000000', 0.25), `${c} ${key}`);
+  }
+});
+
 test('all colors are plain hex values', () => {
   for (const theme of Object.values(themes)) {
     for (const value of [theme.background, theme.foreground, theme.selection, theme.cursor, ...theme.ansi, ...Object.values(theme.colors)]) {
