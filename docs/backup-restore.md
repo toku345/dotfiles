@@ -402,11 +402,11 @@ mv .local/share/chezmoi.backup .local/share/chezmoi
 
 #### セットアップ
 - [ ] Homebrewをインストール
-- [ ] chezmoi、age、Bash 5+をインストール
+- [ ] chezmoi、age、Bash 5+、uv をインストール
 - [ ] `chezmoi init toku345` を実行（HTTPS で clone）
 - [ ] `age -d -o ~/key.txt key.txt.age` で秘密鍵を復元
 - [ ] `chmod 600 ~/key.txt` で権限設定
-- [ ] `sh scripts/codex-config/setup.sh` で Codex 設定用の Python と依存を準備
+- [ ] `cd "$(chezmoi source-path)" && sh scripts/codex-config/setup.sh` で Codex 設定用の Python と依存を準備
 - [ ] `chezmoi diff` で変更を確認
 - [ ] `chezmoi apply` でdotfilesを適用
 - [ ] 手順 4 で gh と SSH を認証（秘密鍵をディスクに作らない）

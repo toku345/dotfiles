@@ -673,7 +673,7 @@ gh auth status -h github.com --active   # Token scopes に workflow がなく、
 
 **workflow ファイルを変更した commit を push するとき**
 
-`... without workflow scope` で拒否されたら、その間だけ scope を付け、成否にかかわらず外す。`gh pr merge` で workflow を変更する PR (Dependabot の Actions 更新を含む) をマージするときも同じ。
+`... without workflow scope` で拒否されたら、その間だけ scope を付け、成否にかかわらず外す。外すと `workflow` scope のない token に切り替わるが、scope 付きで発行した token は失効しない。漏えいが疑われるときは上の Revoke を行う。`gh pr merge` で workflow を変更する PR (Dependabot の Actions 更新を含む) をマージするときも同じ。
 
 ```bash
 gh auth refresh -h github.com -s workflow
@@ -702,7 +702,7 @@ for host in github.com gist.github.com; do
   git config --file ~/.config/git/config.local "credential.https://$host.helper" ''
   git config --file ~/.config/git/config.local --add "credential.https://$host.helper" '!/opt/homebrew/bin/gh auth git-credential'
 done
-git config --show-origin --get-regexp '^credential\..*helper$'   # github.com に一致する行を順に見て、最後の空の値より後が gh の行だけ
+git config --show-origin --get-regexp '^credential\..*helper$'   # 汎用の credential.helper を含め github.com に適用される行を順に見て、最後の空の値より後が gh の行だけ
 printf 'protocol=https\nhost=github.com\n\n' | /opt/homebrew/bin/gh auth git-credential get | grep -c '^password='   # 1 なら成功
 ```
 
@@ -714,7 +714,7 @@ printf 'protocol=https\nhost=github.com\n\n' | /opt/homebrew/bin/gh auth git-cre
    - Clone via HTTPS (`chezmoi init toku345`)
    - Decrypt `key.txt.age` to `~/key.txt`
    - Set permissions: `chmod 600 ~/key.txt`
-   - Verify: `chezmoi diff` works, then `chezmoi apply`
+   - Prepare and apply per [backup-restore.md](./backup-restore.md) step 3 (`setup.sh`, then `chezmoi diff` / `chezmoi apply`)
    - After apply, set up gh ([GitHub CLI Token](#github-cli-token)) and SSH auth: macOS per [backup-restore.md](./backup-restore.md) step 4 (no private keys on disk), headless Linux per [headless-linux-auth-setup.md](./headless-linux-auth-setup.md)
    - See [backup-restore.md](./backup-restore.md) for full setup
 
