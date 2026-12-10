@@ -183,7 +183,7 @@ git push backup main
 
    - 1Password の Settings > Developer で「Use the SSH agent」を有効にする
    - 1Password で接続先ごとに SSH Key アイテムを作る（既存の鍵を移す場合は Import a Key File）
-   - 既存の鍵を取り込んだら、ディスク上の秘密鍵と、Keychain に保存した passphrase（サービス名 `SSH`）を削除する（`~/.ssh/config` の `Host *` が `~/.ssh/id_ed25519` を指定しているため）
+   - 既存の鍵を取り込んだら、ディスク上の秘密鍵と、Keychain に保存した passphrase を削除する（`security find-generic-password -s SSH` で確認し、`security delete-generic-password -s SSH -a <acct>`）（`~/.ssh/config` の `Host *` が `~/.ssh/id_ed25519` を指定しているため）
    - 各アイテムの公開鍵を `~/.ssh/<name>.pub` として保存し、接続先に登録する
    - chezmoi 管理外の `~/.ssh/config.local`（apply 後の `~/.ssh/config` が読み込む）で、接続先ごとに agent と公開鍵を指定する
 
@@ -194,7 +194,7 @@ git push backup main
      IdentitiesOnly yes
    ```
 
-   確認: `ssh -v <host> exit 2>&1 | grep -E 'Offering|Server accepts key|Authenticated'` で、意図した公開鍵が `explicit agent` から提示され、`Server accepts key` と `Authenticated` が出ること。GitHub は `ssh -T git@github.com`。
+   確認: `ssh -v <host> exit 2>&1 | grep -E 'Offering|Server accepts key|Authenticated'` で、意図した公開鍵が `explicit agent` から提示され、`Server accepts key` と `Authenticated` が出ること。GitHub は `ssh -T git@github.com` で `Hi <user>!` が出れば成功（exit 1 は正常）。
 
 5. **追加セットアップ**
    - [README.md](../README.md)の「Additional Setup」セクションを参照
@@ -202,7 +202,7 @@ git push backup main
 
 #### Linux ホスト (Ubuntu / DGX OS) の場合
 
-上記 1〜3 の手順で `Homebrew` を `Linuxbrew` に読み替え (手順 4 は [headless-linux-auth-setup.md](headless-linux-auth-setup.md) で置き換え、SSH 鍵の設定後に `git remote set-url origin git@github.com:toku345/dotfiles.git` で SSH に切り替える)、apt による前提パッケージの導入と組み合わせます。復旧に必要な 3 要素（GitHub アカウント / 1Password / key.txt.age のパスワード）は macOS と共通です。
+上記 1〜3 の手順で `Homebrew` を `Linuxbrew` に読み替え (手順 4 の SSH と git の認証は [headless-linux-auth-setup.md](headless-linux-auth-setup.md) で置き換える。gh の token は Linux でも [security.md の GitHub CLI Token](security.md#github-cli-token) に従い、helper の設定だけ不要。SSH 鍵の設定後に `git remote set-url origin git@github.com:toku345/dotfiles.git` で SSH に切り替える)、apt による前提パッケージの導入と組み合わせます。復旧に必要な 3 要素（GitHub アカウント / 1Password / key.txt.age のパスワード）は macOS と共通です。
 
 Linux 固有の詳細手順は [docs/linux-setup.md](linux-setup.md) を参照してください。要約すると:
 
@@ -406,6 +406,7 @@ mv .local/share/chezmoi.backup .local/share/chezmoi
 - [ ] `chezmoi init toku345` を実行（HTTPS で clone）
 - [ ] `age -d -o ~/key.txt key.txt.age` で秘密鍵を復元
 - [ ] `chmod 600 ~/key.txt` で権限設定
+- [ ] `sh scripts/codex-config/setup.sh` で Codex 設定用の Python と依存を準備
 - [ ] `chezmoi diff` で変更を確認
 - [ ] `chezmoi apply` でdotfilesを適用
 - [ ] 手順 4 で gh と SSH を認証（秘密鍵をディスクに作らない）
