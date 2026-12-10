@@ -669,7 +669,7 @@ gh の token は期限付きにし、`workflow` scope を外す。git の HTTPS 
 gh auth status -h github.com --active   # Token scopes に workflow がなく、Token expires が表示されること
 ```
 
-これは現在の token しか確認しない。期限なしの token から移行したときや、漏えいが疑われるときは、GitHub の Settings > Applications > Authorized OAuth Apps で GitHub CLI を Revoke し、ログインし直す。期限なしの token でログイン済みの端末は `gh auth refresh -h github.com --expiring --remove-scopes workflow` で切り替える。
+これは現在の token しか確認しない。`refresh` や `login` で発行し直しても、古い token は失効しない。期限なしの token から移行したときや、漏えいが疑われるときは、GitHub の Settings > Applications > Authorized OAuth Apps で GitHub CLI を Revoke する。Revoke はすべての端末の gh token を失効させるので (HTTPS の git push も失敗する)、そのあと各端末で「ログインし直すとき」の手順を行う。
 
 **workflow ファイルを変更した commit を push するとき**
 
@@ -702,7 +702,7 @@ for host in github.com gist.github.com; do
   git config --file ~/.config/git/config.local "credential.https://$host.helper" ''
   git config --file ~/.config/git/config.local --add "credential.https://$host.helper" '!/opt/homebrew/bin/gh auth git-credential'
 done
-git config --show-origin --get-regexp '^credential\.(https://github\.com\.)?helper$'   # 最後の空の値より後が gh の行だけ
+git config --show-origin --get-regexp '^credential\..*helper$'   # github.com に一致する行を順に見て、最後の空の値より後が gh の行だけ
 printf 'protocol=https\nhost=github.com\n\n' | /opt/homebrew/bin/gh auth git-credential get | grep -c '^password='   # 1 なら成功
 ```
 
