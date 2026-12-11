@@ -138,17 +138,7 @@ git push backup main
    brew install chezmoi age bash uv
    ```
 
-2. **SSH鍵の設定**
-   ```bash
-   # 新規作成
-   ssh-keygen -t ed25519 -C "your_email@example.com"
-
-   # 生成された公開鍵をGitHubに追加
-   cat ~/.ssh/id_ed25519.pub
-   # → GitHubの Settings > SSH and GPG keys で追加
-   ```
-
-3. **リポジトリのクローンとage鍵の復元**
+2. **リポジトリのクローンとage鍵の復元**
    ```bash
    # リポジトリをクローン
    chezmoi init toku345
@@ -162,7 +152,7 @@ git push backup main
    chmod 600 ~/key.txt
    ```
 
-4. **dotfilesの適用**
+3. **dotfilesの適用**
 
    初回 status/diff/apply 前に、以下の setup で uv 管理の専用 Python と依存を準備します。[準備・更新手順](codex.md#初回準備依存更新)も参照してください。
 
@@ -181,7 +171,31 @@ git push backup main
    chezmoi apply -v
    ```
 
-   適用後は `~/.homebrew/brew.env` によりBottle attestationが有効になります。後続のHomebrew操作前に `gh auth status` を確認し、未認証なら `gh auth login -h github.com` を実行してください。日常の更新は [Homebrew 更新手順](homebrew-update.md) に従います。
+   適用後は `~/.homebrew/brew.env` によりBottle attestationが有効になるので、Homebrew を操作する前に手順 4 で gh を認証します。日常の更新は [Homebrew 更新手順](homebrew-update.md) に従います。
+
+4. **GitHub と SSH の認証（macOS）**
+
+   headless Linux は、この手順の代わりに [headless-linux-auth-setup.md](headless-linux-auth-setup.md) に従います。
+
+   **gh**: `gh auth login -h github.com --expiring` のあと、`workflow` scope の除去と git credential helper の設定を [security.md の GitHub CLI Token](security.md#github-cli-token) に従って行います。
+
+   **SSH**: 秘密鍵はディスクに置かず、1Password の SSH agent で管理します。`~/.ssh` には公開鍵だけを置きます。
+
+   - 1Password の Settings > Developer で「Use the SSH agent」を有効にする
+   - 1Password で接続先ごとに SSH Key アイテムを作る（既存の鍵を移す場合は Import a Key File）
+   - 各アイテムの公開鍵を `~/.ssh/<name>.pub` として保存し、接続先に登録する
+   - chezmoi 管理外の `~/.ssh/config.local`（apply 後の `~/.ssh/config` が読み込む）で、接続先ごとに agent と公開鍵を指定する
+
+   ```
+   Host <host>
+     IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+     IdentityFile ~/.ssh/<name>.pub
+     IdentitiesOnly yes
+   ```
+
+   確認: `ssh -v <host> exit 2>&1 | grep -E 'Offering|Server accepts key|Authenticated'` で、意図した公開鍵が `explicit agent` から提示され、`Server accepts key` と `Authenticated` が出ること。GitHub は `ssh -T git@github.com` で `Hi <user>!` が出れば成功（exit 1 は正常）。
+
+   既存の鍵を取り込んだ場合は、すべての接続先でこの確認が通ってから、ディスク上の秘密鍵と Keychain に保存した passphrase を削除します（`security find-generic-password -s SSH` で確認し、`security delete-generic-password -s SSH -a <acct>`）。`~/.ssh/config` の `Host *` が `~/.ssh/id_ed25519` を指定しているので、残すと古い鍵も使われます。
 
 5. **追加セットアップ**
    - [README.md](../README.md)の「Additional Setup」セクションを参照
@@ -189,7 +203,7 @@ git push backup main
 
 #### Linux ホスト (Ubuntu / DGX OS) の場合
 
-上記 1〜4 の手順で `Homebrew` を `Linuxbrew` に読み替え、apt による前提パッケージの導入と組み合わせます。復旧に必要な 3 要素（GitHub アカウント / 1Password / key.txt.age のパスワード）は macOS と共通です。
+上記 1〜3 の手順で `Homebrew` を `Linuxbrew` に読み替え (手順 4 の SSH と git の認証は [headless-linux-auth-setup.md](headless-linux-auth-setup.md) で置き換える。gh の token は Linux でも [security.md の GitHub CLI Token](security.md#github-cli-token) に従い、helper の設定だけ不要。SSH 鍵の設定後に `git remote set-url origin git@github.com:toku345/dotfiles.git` で SSH に切り替える)、apt による前提パッケージの導入と組み合わせます。復旧に必要な 3 要素（GitHub アカウント / 1Password / key.txt.age のパスワード）は macOS と共通です。
 
 Linux 固有の詳細手順は [docs/linux-setup.md](linux-setup.md) を参照してください。要約すると:
 
@@ -389,13 +403,14 @@ mv .local/share/chezmoi.backup .local/share/chezmoi
 
 #### セットアップ
 - [ ] Homebrewをインストール
-- [ ] chezmoi、age、Bash 5+をインストール
-- [ ] SSH鍵を生成してGitHubに追加
-- [ ] `chezmoi init toku345` を実行
-- [ ] `age -d -o ~/key.txt key.txt.age` で秘密鍵を復元
+- [ ] chezmoi、age、Bash 5+、uv をインストール
+- [ ] `chezmoi init toku345` を実行（HTTPS で clone）
+- [ ] `cd "$(chezmoi source-path)" && age -d -o ~/key.txt key.txt.age` で秘密鍵を復元
 - [ ] `chmod 600 ~/key.txt` で権限設定
+- [ ] `cd "$(chezmoi source-path)" && sh scripts/codex-config/setup.sh` で Codex 設定用の Python と依存を準備
 - [ ] `chezmoi diff` で変更を確認
 - [ ] `chezmoi apply` でdotfilesを適用
+- [ ] 手順 4 で gh と SSH を認証（秘密鍵をディスクに作らない）
 
 #### 検証
 - [ ] シェル設定が正しく読み込まれることを確認
@@ -468,6 +483,8 @@ chezmoi apply ~/.config/fish/config.fish
 ```
 
 #### GitHubへのpushができない
+
+macOS の HTTPS remote は [security.md の GitHub CLI Token](security.md#github-cli-token) の確認手順に従います。SSH remote（Linux など）では次を確認します。
 
 ```bash
 # SSH接続を確認

@@ -657,13 +657,66 @@ gitleaks git . --no-banner --redact      # full history
    - Commit messages should explain sensitive changes
    - Monitor notifications for unexpected changes
 
+### GitHub CLI Token
+
+gh の token は期限付きにし、`workflow` scope を外す。git の HTTPS 認証もこの token を使う。
+
+**理由**: `workflow` scope があると、漏れた token や乗っ取られた AI エージェントが workflow を書き換え、CI の secrets や OIDC の権限を持ち出せる。scope を外しても、既存の workflow が実行するコードの改ざんは防げない。参考: [HCSEC-2026-64](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844)。期限付きにしても、refresh token を取り出せる端末侵害には効かない。`--expiring` は希望で、期限なしの token が返ることもある。
+
+**完了条件** (ログイン・scope の変更のたびに確認する)
+
+```bash
+gh auth status -h github.com --active   # Token scopes に workflow がなく、Token expires が表示されること
+```
+
+これは現在の token しか確認しない。`refresh` や `login` で発行し直しても、古い token は失効しない。期限なしの token から移行したときや、漏えいが疑われるときは、GitHub の Settings > Applications > Authorized OAuth Apps で GitHub CLI を Revoke する。Revoke はすべての端末の gh token を失効させるので (HTTPS の git push も失敗する)、そのあと各端末で「ログインし直すとき」の手順を行う。
+
+**workflow ファイルを変更した commit を push するとき**
+
+`... without workflow scope` で拒否されたら、その間だけ scope を付け、成否にかかわらず外す。`gh pr merge` で workflow を変更する PR (Dependabot の Actions 更新を含む) をマージするときも同じ。外すと `workflow` scope のない token に切り替わるが、scope 付きで発行した token は失効しない。漏えいが疑われるときは上の Revoke を行う。
+
+```bash
+gh auth refresh -h github.com -s workflow
+git push
+gh auth refresh -h github.com --remove-scopes workflow
+gh auth status -h github.com --active
+```
+
+**ログインし直すとき**
+
+`gh auth login` は `workflow` scope を付けることがある (gh 2.x で観測)。
+
+```bash
+gh auth login -h github.com --expiring
+gh auth refresh -h github.com --remove-scopes workflow
+gh auth status -h github.com --active
+```
+
+**git credential helper (macOS)**
+
+期限付き token は `osxkeychain` に保存すると切れるので、git が gh から都度受け取る。helper は chezmoi 管理外の `~/.config/git/config.local` に置く。`gh auth setup-git` や、`gh auth login` / `refresh` の対話で git 認証を許可すると、chezmoi 管理の `~/.config/git/config` に書き込まれるので、削除して次の設定に揃える。gh は Homebrew のものを絶対パスで指定する (mise の shim は作業ディレクトリで版が変わり、未 install だと別の gh に落ちる)。mise への一本化は [#528](https://github.com/toku345/dotfiles/issues/528)。headless Linux は SSH を使う ([headless-linux-auth-setup.md](headless-linux-auth-setup.md))。
+
+```bash
+for host in github.com gist.github.com; do
+  git config --file ~/.config/git/config.local --unset-all "credential.https://$host.helper" 2>/dev/null
+  git config --file ~/.config/git/config.local "credential.https://$host.helper" ''
+  git config --file ~/.config/git/config.local --add "credential.https://$host.helper" '!/opt/homebrew/bin/gh auth git-credential'
+done
+git config --show-origin --get-regexp '^credential\..*helper$'   # 汎用の credential.helper を含め github.com に適用される行を順に見て、最後の空の値より後が gh の行だけ
+printf 'protocol=https\nhost=github.com\n\n' | /opt/homebrew/bin/gh auth git-credential get | grep -c '^password='   # 1 なら成功
+```
+
+`git credential fill` は helper が失敗しても askpass で成功することがあるので、確認に使わない。gh を直接呼ぶと出る `cannot mark the expiring token as non-cacheable` の警告は無視してよい。
+
 ### Machine Setup
 
 1. **New machine checklist**
-   - Clone repository via SSH (not HTTPS)
+   - Install Homebrew, chezmoi, age, Bash 5+ and uv per [backup-restore.md](./backup-restore.md) step 1
+   - Clone via HTTPS (`chezmoi init toku345`)
    - Decrypt `key.txt.age` to `~/key.txt`
    - Set permissions: `chmod 600 ~/key.txt`
-   - Verify: `chezmoi diff` works
+   - Prepare and apply per [backup-restore.md](./backup-restore.md) step 3 (`setup.sh`, then `chezmoi diff` / `chezmoi apply`)
+   - After apply, set up gh ([GitHub CLI Token](#github-cli-token)) and SSH auth: macOS per [backup-restore.md](./backup-restore.md) step 4 (no private keys on disk), headless Linux per [headless-linux-auth-setup.md](./headless-linux-auth-setup.md)
    - See [backup-restore.md](./backup-restore.md) for full setup
 
 2. **Machine retirement**

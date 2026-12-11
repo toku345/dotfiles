@@ -344,7 +344,7 @@ HOMEBREW_NO_VERIFY_ATTESTATIONS=1 brew upgrade gh
 HOMEBREW_NO_VERIFY_ATTESTATIONS=1 brew reinstall gh
 ```
 
-復旧後は`gh auth login -h github.com`を実行し、`brew verify gh`で事後検証します。検証後は成功・失敗にかかわらず`brew developer off`でdeveloper modeを戻します。`HOMEBREW_NO_VERIFY_ATTESTATIONS=1`による一時無効化はこの復旧操作や障害切り分けに限定し、他Formulaの通常更新を通す目的では使用しません。
+復旧後は`gh auth login -h github.com --expiring`を実行して[security.md の GitHub CLI Token](security.md#github-cli-token)の完了条件を確認し、`brew verify gh`で事後検証します。検証後は成功・失敗にかかわらず`brew developer off`でdeveloper modeを戻します。`HOMEBREW_NO_VERIFY_ATTESTATIONS=1`による一時無効化はこの復旧操作や障害切り分けに限定し、他Formulaの通常更新を通す目的では使用しません。
 
 ## Homebrew developer modeからの移行
 
