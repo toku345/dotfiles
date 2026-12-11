@@ -30,6 +30,7 @@ POLICY = (
     "NO_AUTO_UPDATE",
     "NO_INSTALLED_DEPENDENTS_CHECK",
     "VERIFY_ATTESTATIONS",
+    "NO_INSTALL_CLEANUP",
 )
 UPGRADE_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 UPGRADE_POLL_SECONDS = 0.25
@@ -233,8 +234,8 @@ class Homebrew:
                 "Homebrew prefix/bin/gh is missing or not executable")
         self.gh = str(gh.resolve(strict=True))
         self.config = self.read("config").splitlines()
-        require(all(f"HOMEBREW_{key}: set" in self.config for key in POLICY),
-                "Required Homebrew settings are not effective")
+        missing = [f"HOMEBREW_{key}" for key in POLICY if f"HOMEBREW_{key}: set" not in self.config]
+        require(not missing, f"Required Homebrew settings are not effective: {', '.join(missing)}")
         macos_lines = [line for line in self.config if line.startswith("macOS: ")]
         self.macos = macos_lines[0].removeprefix("macOS: ") if len(macos_lines) == 1 else None
         self.config = sorted(line for line in self.config if line.startswith("HOMEBREW_"))
@@ -431,6 +432,8 @@ class Homebrew:
         current = self.plan(target)
         require(not current["apply_blockers"], "; ".join(current["apply_blockers"]))
         require(current == approved, "Plan changed; obtain a new approval")
+        require("HOMEBREW_NO_INSTALL_CLEANUP: set" in self.read("config").splitlines(),
+                "HOMEBREW_NO_INSTALL_CLEANUP is not effective; upgrade cancelled")
         status, unverified = run_upgrade([self.brew, "upgrade", "--formula", target], self.env)
         if unverified:
             print(json.dumps({"upgrade_exit": status, "changed": None, "linkage": {},

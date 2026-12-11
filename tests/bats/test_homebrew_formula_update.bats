@@ -39,6 +39,9 @@ case "$1" in
     config)
         printf '%s\n' 'HOMEBREW_NO_AUTO_UPDATE: set' \
           'HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: set' 'HOMEBREW_VERIFY_ATTESTATIONS: set'
+        if [[ ! -e "$PREFIX/no_cleanup_setting" ]]; then
+            printf '%s\n' 'HOMEBREW_NO_INSTALL_CLEANUP: set'
+        fi
         if [[ "$FIXTURE_SYSTEM" == Darwin* ]]; then
             printf 'macOS: %s\n' "${FIXTURE_MACOS:-26.2}-arm64"
         fi
@@ -78,6 +81,9 @@ case "$1" in
     upgrade)
         [[ "$HOMEBREW_NO_INSTALL_CLEANUP" == 1 ]] || exit 93
         if [[ "$2" == --dry-run ]]; then
+            if [[ -e "$PREFIX/drop_cleanup_in_dry_run" ]]; then
+                touch "$PREFIX/no_cleanup_setting"
+            fi
             if [[ -e "$PREFIX/manifest" ]]; then
                 cat <<'LOG'
 ==> Downloading bottle manifests
@@ -410,6 +416,24 @@ print(hashlib.sha256(data).hexdigest())
   apply_plan
   [ "$status" -eq 0 ]
   [[ "$output" == *'"undeclared_only": true'* ]]
+}
+
+@test "cleanup suppression must be effective before the initial dry-run" {
+  touch "$PREFIX/no_cleanup_setting"
+  run "$python" -I "$runner" plan mise
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Required Homebrew settings are not effective"* ]]
+  run -1 grep -Fq 'brew upgrade' "$TRACE"
+}
+
+@test "cleanup suppression is checked again after the approval dry-run" {
+  make_plan
+  touch "$PREFIX/drop_cleanup_in_dry_run"
+  apply_plan
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOMEBREW_NO_INSTALL_CLEANUP is not effective"* ]]
+  [ "$(grep -Fxc 'brew upgrade --dry-run --formula mise' "$TRACE")" -eq 2 ]
+  assert_no_upgrade
 }
 
 @test "a successful upgrade still fails when only global linkage is broken" {
