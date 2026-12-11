@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 
 APPLY_VERSION = "Homebrew 7.0.20"
@@ -30,6 +31,9 @@ POLICY = (
     "NO_INSTALLED_DEPENDENTS_CHECK",
     "VERIFY_ATTESTATIONS",
 )
+UPGRADE_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+UPGRADE_POLL_SECONDS = 0.25
+UPGRADE_DRAIN_SECONDS = 5
 DEPENDENT_WARNING = (
     'Warning: `$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK` is set: not checking for outdated',
     "dependents or dependents with broken linkage!",
@@ -65,6 +69,77 @@ def invoke(argv, env):
     return subprocess.run(argv, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           text=True, errors="replace", check=False)
+
+
+def run_upgrade(argv, env):
+    received = None
+    process = None
+
+    def record_signal(signum, frame):
+        nonlocal received
+        if received is None:
+            received = signal.Signals(signum)
+
+    previous = {signum: signal.signal(signum, record_signal) for signum in UPGRADE_SIGNALS}
+    try:
+        if received is not None:
+            return None, f"Upgrade cancelled before startup ({received.name})"
+        process = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True, errors="replace", start_new_session=True)
+        deadline = None
+        interruption = None
+        while True:
+            status = process.poll()
+            now = time.monotonic()
+            if received is not None and interruption is None:
+                interruption = f"Upgrade interrupted ({received.name})"
+                limit = now + UPGRADE_DRAIN_SECONDS
+                deadline = min(deadline, limit) if deadline is not None else limit
+                if status is None:
+                    try:
+                        os.killpg(process.pid, received)
+                    except ProcessLookupError:
+                        pass
+                    except OSError as error:
+                        interruption += f"; signal forwarding failed: {error}"
+            if status is not None and deadline is None:
+                deadline = now + UPGRADE_DRAIN_SECONDS
+            timeout = UPGRADE_POLL_SECONDS
+            if deadline is not None:
+                if now >= deadline:
+                    reason = interruption or "Upgrade output remained open after brew exited"
+                    if status is None:
+                        reason += "; brew exit unconfirmed after waiting"
+                    return status, reason
+                timeout = min(timeout, deadline - now)
+            try:
+                stdout, stderr = process.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                continue
+            print(display(stdout + stderr), end="", file=sys.stderr)
+            break
+        status = process.returncode
+        if received is not None:
+            return status, interruption or f"Upgrade interrupted ({received.name})"
+        if status < 0 or status in {128 + signum for signum in UPGRADE_SIGNALS}:
+            return status, f"brew exited due to a signal (status {status})"
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            if received is None:
+                return status, None
+            return status, f"Upgrade interrupted ({received.name})"
+        except OSError as error:
+            return status, f"Could not confirm upgrade process group exit: {error}"
+        return status, "Upgrade process group still contains processes"
+    finally:
+        if process is not None:
+            # Avoid Popen's context manager, which would wait without a deadline.
+            process.stdout.close()
+            process.stderr.close()
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
 
 
 def display(text):
@@ -356,20 +431,12 @@ class Homebrew:
         current = self.plan(target)
         require(not current["apply_blockers"], "; ".join(current["apply_blockers"]))
         require(current == approved, "Plan changed; obtain a new approval")
-
-        def interrupt(signum, frame):
-            raise KeyboardInterrupt(f"signal {signum}")
-
-        old_handler = signal.signal(signal.SIGTERM, interrupt)
-        try:
-            result = self.command("upgrade", "--formula", target)
-            status = result.returncode
-            print(display(result.stdout + result.stderr), end="", file=sys.stderr)
-        except (OSError, KeyboardInterrupt) as error:
-            status = 1
-            print(f"Upgrade interrupted or unavailable: {error}", file=sys.stderr)
-        finally:
-            signal.signal(signal.SIGTERM, old_handler)
+        status, unverified = run_upgrade([self.brew, "upgrade", "--formula", target], self.env)
+        if unverified:
+            print(json.dumps({"upgrade_exit": status, "changed": None, "linkage": {},
+                              "errors": [f"{unverified}. Installed state and linkage unverified"]},
+                             ensure_ascii=False))
+            return 1
         return self.verify_after(current, status)
 
     def verify_after(self, plan, status):

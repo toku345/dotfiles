@@ -6,6 +6,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   runner="$BATS_TEST_DIRNAME/../../.agents/skills/homebrew-update/scripts/formula_update.py"
   python=$(python3 -I -c 'import sys; print(sys.executable)')
+  export FIXTURE_PYTHON="$python"
   export PREFIX="$BATS_TEST_TMPDIR/prefix" TRACE="$BATS_TEST_TMPDIR/trace"
   export HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR"
   export FIXTURE_SYSTEM='Linux aarch64' FIXTURE_BREW='Homebrew 7.0.20'
@@ -102,6 +103,9 @@ LOG
             printf '%s\n' 'Warning: `$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK` is set: not checking for outdated' \
               'dependents or dependents with broken linkage!' >&2
         else
+            if [[ -n "${FIXTURE_PROCESSES:-}" ]]; then
+                exec "$FIXTURE_PYTHON" -I "$PREFIX/upgrade_fixture.py"
+            fi
             if [[ -e "$PREFIX/reinstall_pkgconf" ]]; then
                 receipt="$PREFIX/Cellar/pkgconf/2.5.1/INSTALL_RECEIPT.json"
                 cp "$receipt" "$receipt.replacement"
@@ -122,7 +126,7 @@ LOG
         ;;
     linkage)
         [[ "$HOMEBREW_DEVELOPER" == 1 ]] || exit 93
-        if [[ -e "$PREFIX/broken" ]]; then
+        if [[ -e "$PREFIX/broken" || ($# == 2 && -e "$PREFIX/broken_global") ]]; then
             printf '%s\n' 'Broken dependencies:' '  missing.so'
             exit 1
         fi
@@ -134,6 +138,52 @@ LOG
     *) exit 93 ;;
 esac
 EOF
+  cat > "$PREFIX/upgrade_fixture.py" <<'PY'
+import os
+from pathlib import Path
+import signal
+import time
+
+prefix = Path(os.environ["PREFIX"])
+mode = os.environ["FIXTURE_PROCESSES"]
+
+
+def wait_for_release():
+    deadline = time.monotonic() + 15
+    while not (prefix / "release").exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+
+
+if mode in {"detached", "group", "signal_detached"}:
+    if os.fork() == 0:
+        if mode != "group":
+            os.setsid()
+            (prefix / "descendant_ready").touch()
+        else:
+            (prefix / "descendant_ready").touch()
+            with open(os.devnull, "wb") as sink:
+                os.dup2(sink.fileno(), 1)
+                os.dup2(sink.fileno(), 2)
+        wait_for_release()
+        os._exit(0)
+    if mode != "signal_detached":
+        os._exit(0)
+
+
+def interrupted(signum, frame):
+    (prefix / "forwarded").write_text(signal.Signals(signum).name)
+    if mode != "stubborn":
+        os._exit(128 + signum)
+
+
+for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(signum, interrupted)
+(prefix / "upgrade_ready").touch()
+if mode == "self_signal":
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    os.kill(os.getpid(), signal.SIGTERM)
+wait_for_release()
+PY
   chmod +x "$PREFIX/bin/"*
 }
 
@@ -360,4 +410,93 @@ print(hashlib.sha256(data).hexdigest())
   apply_plan
   [ "$status" -eq 0 ]
   [[ "$output" == *'"undeclared_only": true'* ]]
+}
+
+@test "a successful upgrade still fails when only global linkage is broken" {
+  make_plan
+  touch "$PREFIX/broken_global"
+  apply_plan
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'"upgrade_exit": 0'* && "$output" == *'"errors": ["Linkage failed: all"]'* ]]
+  grep -Fxq 'brew linkage --test mise' "$TRACE"
+}
+
+check_incomplete_upgrade() {
+  make_plan
+  FIXTURE_PROCESSES="$1" run "$python" -I - "$runner" "$plan_file" "$plan_sha" "${2:-}" <<'PY'
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+
+runner, plan, digest, signame = sys.argv[1:]
+prefix = Path(os.environ["PREFIX"])
+mode = os.environ["FIXTURE_PROCESSES"]
+process = subprocess.Popen(
+    [sys.executable, "-I", runner, "apply", "--plan", plan, "--sha256", digest],
+    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+)
+try:
+    if signame:
+        markers = ["upgrade_ready"]
+        if mode == "signal_detached":
+            markers.append("descendant_ready")
+        deadline = time.monotonic() + 5
+        while not all((prefix / marker).exists() for marker in markers):
+            assert process.poll() is None and time.monotonic() < deadline
+            time.sleep(0.02)
+        process.send_signal(signal.Signals[signame])
+
+    stdout, stderr = process.communicate(timeout=9)
+    assert process.returncode == 1, (stdout, stderr)
+    result = json.loads(stdout)
+    assert result["changed"] is None and result["linkage"] == {}, result
+    assert "Installed state and linkage unverified" in result["errors"][0], result
+    if signame:
+        assert (prefix / "forwarded").read_text() == signame
+        expected = None if mode == "stubborn" else 128 + signal.Signals[signame]
+        assert result["upgrade_exit"] == expected, result
+    else:
+        expected = -signal.SIGTERM if mode == "self_signal" else 0
+        assert result["upgrade_exit"] == expected, result
+    if mode in {"detached", "group", "signal_detached"}:
+        assert (prefix / "descendant_ready").exists()
+    print(result["errors"][0])
+finally:
+    (prefix / "release").touch()
+    if process.poll() is None:
+        process.kill()
+        process.wait(timeout=2)
+PY
+  [ "$status" -eq 0 ]
+  # The initial plan and the replan each read inventory twice.
+  [ "$(grep -c '^brew list ' "$TRACE")" -eq 4 ]
+  run -1 grep -q '^brew linkage ' "$TRACE"
+}
+
+@test "TERM is forwarded and a detached child prevents any post-interruption verification" {
+  check_incomplete_upgrade signal_detached SIGTERM
+}
+
+@test "INT forwarding has a deadline even when brew keeps running" {
+  check_incomplete_upgrade stubborn SIGINT
+}
+
+@test "HUP is forwarded to the dedicated upgrade process group" {
+  check_incomplete_upgrade signal SIGHUP
+}
+
+@test "an upgrade that exits due to a signal is reported as unverified" {
+  check_incomplete_upgrade self_signal
+}
+
+@test "a detached child holding output open cannot block reporting indefinitely" {
+  check_incomplete_upgrade detached
+}
+
+@test "a same-group child that closed output still prevents verification" {
+  check_incomplete_upgrade group
 }
