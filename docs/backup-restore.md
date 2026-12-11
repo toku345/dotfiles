@@ -183,7 +183,6 @@ git push backup main
 
    - 1Password の Settings > Developer で「Use the SSH agent」を有効にする
    - 1Password で接続先ごとに SSH Key アイテムを作る（既存の鍵を移す場合は Import a Key File）
-   - 既存の鍵を取り込んだら、ディスク上の秘密鍵と、Keychain に保存した passphrase を削除する（`security find-generic-password -s SSH` で確認し、`security delete-generic-password -s SSH -a <acct>`）（`~/.ssh/config` の `Host *` が `~/.ssh/id_ed25519` を指定しているため）
    - 各アイテムの公開鍵を `~/.ssh/<name>.pub` として保存し、接続先に登録する
    - chezmoi 管理外の `~/.ssh/config.local`（apply 後の `~/.ssh/config` が読み込む）で、接続先ごとに agent と公開鍵を指定する
 
@@ -195,6 +194,8 @@ git push backup main
    ```
 
    確認: `ssh -v <host> exit 2>&1 | grep -E 'Offering|Server accepts key|Authenticated'` で、意図した公開鍵が `explicit agent` から提示され、`Server accepts key` と `Authenticated` が出ること。GitHub は `ssh -T git@github.com` で `Hi <user>!` が出れば成功（exit 1 は正常）。
+
+   既存の鍵を取り込んだ場合は、すべての接続先でこの確認が通ってから、ディスク上の秘密鍵と Keychain に保存した passphrase を削除します（`security find-generic-password -s SSH` で確認し、`security delete-generic-password -s SSH -a <acct>`）。`~/.ssh/config` の `Host *` が `~/.ssh/id_ed25519` を指定しているので、残すと古い鍵も使われます。
 
 5. **追加セットアップ**
    - [README.md](../README.md)の「Additional Setup」セクションを参照
