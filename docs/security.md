@@ -673,7 +673,7 @@ gh auth status -h github.com --active   # Token scopes に workflow がなく、
 
 **workflow ファイルを変更した commit を push するとき**
 
-`... without workflow scope` で拒否されたら、その間だけ scope を付け、成否にかかわらず外す。外すと `workflow` scope のない token に切り替わるが、scope 付きで発行した token は失効しない。漏えいが疑われるときは上の Revoke を行う。`gh pr merge` で workflow を変更する PR (Dependabot の Actions 更新を含む) をマージするときも同じ。
+`... without workflow scope` で拒否されたら、その間だけ scope を付け、成否にかかわらず外す。`gh pr merge` で workflow を変更する PR (Dependabot の Actions 更新を含む) をマージするときも同じ。外すと `workflow` scope のない token に切り替わるが、scope 付きで発行した token は失効しない。漏えいが疑われるときは上の Revoke を行う。
 
 ```bash
 gh auth refresh -h github.com -s workflow
@@ -711,6 +711,7 @@ printf 'protocol=https\nhost=github.com\n\n' | /opt/homebrew/bin/gh auth git-cre
 ### Machine Setup
 
 1. **New machine checklist**
+   - Install Homebrew, chezmoi, age, Bash 5+ and uv per [backup-restore.md](./backup-restore.md) step 1
    - Clone via HTTPS (`chezmoi init toku345`)
    - Decrypt `key.txt.age` to `~/key.txt`
    - Set permissions: `chmod 600 ~/key.txt`

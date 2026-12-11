@@ -404,7 +404,7 @@ mv .local/share/chezmoi.backup .local/share/chezmoi
 - [ ] Homebrewをインストール
 - [ ] chezmoi、age、Bash 5+、uv をインストール
 - [ ] `chezmoi init toku345` を実行（HTTPS で clone）
-- [ ] `age -d -o ~/key.txt key.txt.age` で秘密鍵を復元
+- [ ] `cd "$(chezmoi source-path)" && age -d -o ~/key.txt key.txt.age` で秘密鍵を復元
 - [ ] `chmod 600 ~/key.txt` で権限設定
 - [ ] `cd "$(chezmoi source-path)" && sh scripts/codex-config/setup.sh` で Codex 設定用の Python と依存を準備
 - [ ] `chezmoi diff` で変更を確認
