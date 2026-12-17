@@ -13,8 +13,8 @@ import tempfile
 PROMPT = "co-dev 引き渡し"
 CANCEL_PROMPT = "co-dev 引き渡し中止"
 CANCEL_CONTEXT = "このターンの co-dev 引き渡し検査を中止しました。利用例の試行・記録や引き渡しの合意確認を進めず、中止したことを伝えてください。"
-# Each runtime names the per-turn ID differently; both keep it across a
-# Stop-hook retry and across input added to a running turn.
+# ターン識別子のキーは runtime ごとに違う。どちらの値も、Stop hook による再開後や
+# 実行中の追加入力では変わらない。
 TURN_KEYS = {"codex": "turn_id", "claude": "prompt_id"}
 HEADING = "### 利用例の確認"
 REQUIRED = {
@@ -174,8 +174,14 @@ def inspect_stop(event, runtime):
     emit(decision="block", reason=f"{problem}\n{CONTEXT}")
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # 既定の exit 2 は hook ではブロックになり、配線の誤りだけで全プロンプトが止まる。
+        self.exit(1, f"{self.prog}: {message}\n")
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = Parser(description=__doc__)
     parser.add_argument("--runtime", required=True, choices=sorted(TURN_KEYS))
     runtime = parser.parse_args().runtime
     event = json.load(sys.stdin)

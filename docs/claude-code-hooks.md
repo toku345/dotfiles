@@ -6,7 +6,7 @@
 
 - **runtime の入口**: `.claude/hooks/` と `.codex/hooks/` に置き、Stop の共通処理は `scripts/hooks/verify-on-stop-common.sh` に置く (プロジェクト共有 asset)
 - **配線**: 検証ループ用の hook (verify-on-stop / fish-syntax-check) は `.claude/settings.local.json` (gitignored / machine-local) で行う。hook 実行は machine-specific 依存 (bats / shellcheck / fish) を持つため local 限定とする。共有配線への移行は #542 で扱う
-- **例外**: [co-dev 引き渡し検査](#co-dev-引き渡し検査) だけは `.claude/settings.json` (git 管理) で共有配線する
+- **例外**: [co-dev 引き渡し検査](#co-dev-引き渡し検査) だけは `.claude/settings.json` (git 管理) で共有配線し、本体も `scripts/hooks/` ではなく各 runtime の `hooks/` に置く
 
 各スクリプトは対象ツール (bats / shellcheck / fish) が未インストールの環境では no-op で抜けるため、複数マシンで安全に共有できる。
 
@@ -36,16 +36,18 @@ PostToolUse `Edit|Write` hook。編集対象が `*.fish` の時だけ `fish -n` 
 
 ### co-dev 引き渡し検査
 
-このリポジトリの Claude Code で使える任意の検査です。Codex 版 ([docs/codex.md](codex.md#dotfiles-の-co-dev-引き渡し検査)) と同じ `scripts/hooks/co-dev-handoff.py` を `--runtime claude` で起動し、合図・記録形式・表示は Codex と共通です。
+このリポジトリの Claude Code で使える任意の検査です。Codex 版 ([docs/codex.md](codex.md#dotfiles-の-co-dev-引き渡し検査)) と同じ内容の `.claude/hooks/co-dev-handoff.py` を `--runtime claude` で起動し、合図・記録形式・表示は Codex と共通です。
 
 着手時に使うことを合意し、準備が整ったらユーザーが `co-dev 引き渡し` と入力します。エージェントはそのターンで引き渡し前の確認を行い、最終応答に利用例の試行結果を記録します。hook は必須項目がなければ一度だけ補足を求めます。検査を取り消すには、実行中のターンへの追加入力として `co-dev 引き渡し中止` を送ります。ターンそのものを中断する場合は Esc を使います。
 
-最後の hook 表示が `記録を確認（判定）` なら、記録の項目が揃っています。期待との照合はエージェントが行い、引き渡しの合意はユーザーが行います。hook の `PATH` に `python3` がない場合は検査を省略します。
+最後の hook 表示が `記録を確認（判定）` なら、記録の項目が揃っています。期待との照合はエージェントが行い、引き渡しの合意はユーザーが行います。hook の `PATH` に `python3` がない場合は検査を省略します。中断・hook の未承認・本体ファイルの欠落などで確認表示がなければ、記録の検査は未確認です。
 
 - **ターンの識別**: Claude Code の hook 入力には `turn_id` がないため `prompt_id` を使う。Claude Code 2.1.337 の実測で、UserPromptSubmit・Stop・Stop hook による再開後の Stop・実行中の追加入力が同じ `prompt_id` を持ち、次の入力で新しい値になることを確認した
 - **配線**: `.claude/settings.json` の UserPromptSubmit / Stop。対話型では workspace trust の承認後に有効になる。`claude -p` や SDK でも起動するが、合図と完全一致する入力以外では何もしない
-- **導入前の確認**: このファイルは以前 gitignore されていた (#286)。pull する前に各端末で `test -e .claude/settings.json && wc -c .claude/settings.json` を実行し、端末固有の設定が残っていれば退避してから取り込む。Linux sandbox が作った 0 バイトの placeholder なら削除してよい
-- **残リスク**: 配線先の `scripts/hooks/co-dev-handoff.py` は sandbox 内から書き換えられ、書き換えた内容は次の hook 起動で sandbox 外で実行される (`scripts/hooks/verify-on-stop-common.sh` や Codex の配線と同じ構造)。置き場所の見直しは #542 で検討する
+- **本体の置き場所**: `.claude/hooks/co-dev-handoff.py` と `.codex/hooks/co-dev-handoff.py` に同じ内容を置き、各 runtime は自分の側だけを起動する。hook は sandbox 外で動くが、どちらの sandbox も書き込みを防ぐのは自分の `hooks/` だけで、1 か所にまとめると必ず一方から書き換えられるため。変更するときは両方を同時に更新する。一致は `tests/hooks/test_co_dev_handoff.py` で検査する
+- **本体や引数に問題があるとき**: 本体がないコミットへ移った場合や配線の引数が誤っている場合は、理由を stderr に出して exit 1 で終わる。exit 2 はブロックになり、全プロンプトが拒否されるため使わない
+- **導入前の確認**: `.claude/settings.json` は以前 gitignore されていた (#286)。Git は ignore 対象の既存ファイルを警告なしで上書きするので、取り込む前に各端末で中身を確かめ、端末固有の設定が残っていれば退避する。`git fetch` の後に `git merge --ff-only --no-overwrite-ignore origin/main` を使うと、上書きになる場合は中断する。Linux sandbox が作った 0 バイトの placeholder なら削除してよい
+- **残リスク**: もう一方の runtime の本体と配線は書き換えられる (Claude Code の sandbox から `.codex/`、Codex の sandbox から `.claude/`)。既存の hook と同じ構造で、変更は `git diff` に現れる。検証ループ用 hook が読み込む `scripts/hooks/verify-on-stop-common.sh` の置き場所は #542 で検討する
 
 ## 配線方法
 

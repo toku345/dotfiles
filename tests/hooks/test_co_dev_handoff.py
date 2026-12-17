@@ -11,7 +11,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "scripts/hooks/co-dev-handoff.py"
+# 各 runtime の sandbox が書き込みを防ぐのは自分の hooks ディレクトリだけなので、同じ本体を両方に置く。
+HOOKS = {runtime: ROOT / f".{runtime}/hooks/co-dev-handoff.py" for runtime in ("claude", "codex")}
 PROMPT = "co-dev 引き渡し"
 CANCEL_PROMPT = "co-dev 引き渡し中止"
 RECORD = """### 利用例の確認
@@ -22,7 +23,7 @@ RECORD = """### 利用例の確認
 
 
 class HandoffTest:
-    """Shared cases; subclasses name the runtime, its turn key and its wiring."""
+    """共通のケース。runtime・ターン識別子のキー・配線はサブクラスで指定する。"""
 
     RUNTIME = TURN_KEY = CONFIG = CONFIG_CWD = None
 
@@ -31,7 +32,7 @@ class HandoffTest:
         self.env = {**os.environ, "TMPDIR": temp, "CLAUDE_PROJECT_DIR": str(ROOT)}
 
     def event(self, action, fields):
-        # Cases say turn_id; each runtime receives it under its own key.
+        # ケース中の turn_id は、runtime ごとのキーに読み替えて渡す。
         fields = dict(fields)
         turn = fields.pop("turn_id", "turn")
         return {"hook_event_name": action, "session_id": "session",
@@ -42,7 +43,7 @@ class HandoffTest:
 
     def invoke(self, action, **fields):
         run = subprocess.run(
-            [sys.executable, "-B", str(HOOK), "--runtime", self.RUNTIME],
+            [sys.executable, "-B", str(HOOKS[self.RUNTIME]), "--runtime", self.RUNTIME],
             input=json.dumps(self.event(action, fields)), text=True,
             capture_output=True, check=True, env=self.env,
         )
@@ -65,6 +66,24 @@ class HandoffTest:
             wired = [cmd for cmd in commands if "co-dev-handoff.py" in cmd]
             self.assertEqual(len(wired), 1)
             self.assertIn(f"--runtime {self.RUNTIME}", wired[0])
+            self.assertIn(f"/.{self.RUNTIME}/hooks/co-dev-handoff.py", wired[0])
+
+    def test_configured_commands_do_not_block_when_the_script_is_missing(self):
+        project = Path(self.env["TMPDIR"]) / "project"
+        project.mkdir()
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
+        hooks = self.hooks()
+        for action in ("UserPromptSubmit", "Stop"):
+            command, = (hook["command"] for group in hooks[action]
+                        for hook in group["hooks"] if "co-dev-handoff.py" in hook["command"])
+            with self.subTest(action=action):
+                run = subprocess.run(
+                    ["/bin/sh", "-c", command], input="{}", text=True, capture_output=True,
+                    cwd=project, env={**self.env, "CLAUDE_PROJECT_DIR": str(project)},
+                )
+                # exit 2 はブロックになり、全プロンプトが拒否される。
+                self.assertEqual((run.returncode, run.stdout), (1, ""))
+                self.assertIn("co-dev-handoff.py", run.stderr)
 
     def test_configured_commands_skip_only_when_python_is_unavailable(self):
         hooks = self.hooks()
@@ -196,18 +215,24 @@ class ClaudeHandoffTest(HandoffTest, unittest.TestCase):
         event = {"hook_event_name": "UserPromptSubmit", "session_id": "session",
                  "turn_id": "turn", "prompt": PROMPT}
         run = subprocess.run(
-            [sys.executable, "-B", str(HOOK), "--runtime", "claude"],
+            [sys.executable, "-B", str(HOOKS["claude"]), "--runtime", "claude"],
             input=json.dumps(event), text=True, capture_output=True, check=True, env=self.env,
         )
         self.assertEqual(json.loads(run.stdout)["decision"], "block")
 
 
-class RuntimeArgumentTest(unittest.TestCase):
-    def test_runtime_is_required(self):
-        run = subprocess.run([sys.executable, "-B", str(HOOK)], input="{}", text=True,
-                             capture_output=True)
-        self.assertEqual(run.returncode, 2)
-        self.assertIn("--runtime", run.stderr)
+class HookScriptTest(unittest.TestCase):
+    def test_both_copies_are_identical(self):
+        self.assertEqual(HOOKS["claude"].read_bytes(), HOOKS["codex"].read_bytes())
+
+    def test_argument_errors_do_not_block(self):
+        for runtime, hook in HOOKS.items():
+            for args in ([], ["--runtime", "other"]):
+                with self.subTest(runtime=runtime, args=args):
+                    run = subprocess.run([sys.executable, "-B", str(hook), *args], input="{}",
+                                         text=True, capture_output=True)
+                    self.assertEqual((run.returncode, run.stdout), (1, ""))
+                    self.assertIn("--runtime", run.stderr)
 
 
 if __name__ == "__main__":
