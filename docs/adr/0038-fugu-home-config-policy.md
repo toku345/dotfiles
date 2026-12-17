@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted (2026-09-26).
+Superseded (2026-12-04). codex-fugu を repo の管理対象から外した。`policy-fugu.toml`、`~/.codex-fugu` の chezmoi 管理、`codexFugu` opt-in は削除した。`~/.codex-fugu` 自体はセッションと履歴を持つので自動削除しない。手元の後始末は [docs/codex.md](../codex.md#codex-fugu-の廃止) を参照する。以下は当時の判断である。
+
+Previously: Accepted (2026-09-26).
 
 ## Context
 

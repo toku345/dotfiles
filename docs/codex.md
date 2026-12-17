@@ -6,109 +6,29 @@ Codex / Claude Code の共通の停止点、自動審査と人の合意の違い
 
 設計判断 (per-key pin/seed/free と `modify_` script) の詳細は [ADR 0037](adr/0037-codex-config-per-key-policy.md) を参照。ADR 0024 の 3-file 構成と hash gate は ADR 0037 が置き換えた。
 
-## Fugu と通常版 CLI の分離
+## codex-fugu の廃止
 
-`codex` は Homebrew の通常版（Apple Silicon Mac は `/opt/homebrew/bin/codex`）と `~/.codex` を使う。`codex-fugu` は Bash 5+ の管理ラッパーから、`~/.codex-fugu/bin/codex-fugu`（Fugu 公式ランチャー）と `~/.codex-fugu/bin/codex`（bundle 指定版）を起動する。専用の bin をシェル全体の PATH に追加しない。
+codex-fugu（Sakana API を使う、分離した Codex 環境）は repo の管理対象から外した。通常版の `~/.codex`、`policy.toml`、`cx`、review profile はそのまま残る。廃止の記録は [ADR 0038](adr/0038-fugu-home-config-policy.md)、[ADR 0039](adr/0039-fugu-static-user-files.md)、[ADR 0040](adr/0040-codex-launch-entry-points.md) の Status にある。
 
-管理対象は `~/.local/bin/codex-fugu`、opt-in したマシンの `~/.codex-fugu/config.toml`（per-key ポリシー）、および `AGENTS.md` / `agents/` / `rules/managed.rules`（vanilla `~/.codex` への symlink 共有）だけ。専用 HOME 内の実行ファイル、キー、Memory、Session、`skills/`、`rules/default.rules`、`fugu.config.toml`（公式インストーラーが丸ごと上書きする bundle profile）は chezmoi 非管理とする。公式インストーラーは専用 bin のランチャーを更新するため、管理ラッパーを上書きしない。専用実行ファイルがない場合は停止し、PATH 上の CLI へフォールバックしない。
+`chezmoi apply` は、source から消した `~/.codex-fugu` を消さない。このディレクトリにはセッションと履歴がある。次の apply が消すのは、`.chezmoiremove` に載せた `~/.local/bin/codex-fugu` だけである。
 
-ラッパーの子プロセスだけに以下を固定する。親シェル、通常版 CLI、Codex アプリの環境は変更しない。
+公式のアンインストーラーはそのまま実行しない。記録上、`~/.local/bin/codex-fugu` を消すことがある。使う場合は、先に内容と対象の HOME を確かめる。
 
-```bash
-export CODEX_HOME="$HOME/.codex-fugu"
-export CODEX_INSTALL_DIR="$CODEX_HOME/bin"
-export CODEX_FUGU_REAL_CODEX="$CODEX_INSTALL_DIR/codex"
-export CODEX_SQLITE_HOME="$CODEX_HOME"
-export FUGU_ENV_FILE="$CODEX_HOME/.env"
-export CODEX_BACKUP_ROOT="$CODEX_HOME/backups"
-unset SAKANA_API_KEY
-```
+### 手元の片付け
 
-API キーは専用 `.env` を使用する。ラッパーは継承キーを除去するだけで `.env` を source せず、読み込みは Codex に任せる。キーの値を引数・ログ・Git に残さない。キー変更には `codex-fugu --set-key` を使う。
+この手順はマージ後、必要な端末で本人が行う。削除の直前に中身を確かめる。このリポジトリの変更だけでは実行しない。
 
-専用 CLI の存在確認後、ラッパーの子プロセス内だけ `CODEX_INSTALL_DIR` を PATH の先頭に置く。公式 Codex installer は非対話実行でも shell profile を編集するため、更新時に自身の専用 CLI を最初に見つけさせ、PATH 追記と Homebrew 競合処理を回避する。親シェルの `codex` の解決順は変わらない。
-
-### 初回セットアップ
-
-以下は **Bash 5 の端末**で実施する。Fish からは先に `bash` に入る。開発中は一時 destination の実行可能ファイルを `chezmoi add` して管理元に登録し、既存の live ランチャーを置き換えない。worktree の変更は main に取り込んでから apply する。
-
-1. 通常版のコマンド解決・バージョン、Fugu clone の変更・commit・`configs/bundle.sh` の `BUNDLE_CODEX_VERSION` を再確認する。既存の `~/.codex` の設定・認証は保持する。
-2. `~/.codex-fugu` を `0700` で作成する。既に存在する場合は新規環境とみなさず内容と設定の保存先を確認する。既存 `~/.local/bin/codex-fugu` を専用 HOME 内の日時付きバックアップへコピーする。移動やアンインストールはしない。
-3. 上記の環境変数をセットした **subshell 内**で以後のインストールを行う。`FUGU_PINNED_VERSION`、`CODEX_RELEASE`、`FUGU_CONFIGS_DIR`、`CODEX_INSTALLER_CMD` の意図しない上書きを除去する。初回は `FUGU_ASSUME_YES=0 FUGU_FORCE=0 FUGU_DRY_RUN=0 FUGU_SKIP_BACKUP=0` とする。
-4. 専用 CLI がない場合は、`https://github.com/openai/codex/releases/download/rust-v<VERSION>/install.sh` を一時ファイルへ取得し、内容を確認して `PATH="$CODEX_INSTALL_DIR:/usr/bin:/bin:/usr/sbin:/sbin" CODEX_NON_INTERACTIVE=1 /bin/sh <installer> --release <VERSION>` で導入する。初回は Homebrew CLI を競合検出させず shell profile の編集を防ぐため、この PATH を使う。必要なシステムコマンドがなければ停止する。`<VERSION>` は bundle 指定版。取得失敗時に別バージョンへ進まない。専用 CLI の `--version` が指定版と一致することを確認する。PATH 上に同じ版があるだけでは専用 CLI の導入を省略しない（Fugu installer が早期終了する場合がある）。
-5. 専用 CLI の導入後、同じ subshell で `export PATH="$CODEX_INSTALL_DIR:$PATH"` を設定し、 `<fugu-repo>/scripts/install.sh --reconfigure` を Bash 5 で実行し、キーを非表示入力する。通常版の `.env`、`auth.json`、設定、Memory、Session をコピーしない。既存の専用 CLI の版が異なる場合は公式 installer の切り替え確認に従い、完了後に版の一致を再確認する。
-
-### 入口を切り替える前の検証
-
-未適用の `dot_local/bin/executable_codex-fugu` を Bash 5 の絶対パスで実行する（source ファイルは実行可能 mode とは限らない）。専用公式ランチャーを環境指定なしで直接起動すると通常版 HOME を使うため、必ず管理ラッパーを経由する。
-
-- `--status` で専用 HOME、専用 bin、実体、bundle 指定版、repo/branch を確認する。status 成功だけでは設定や認証の正常性を証明しない。
-- 専用設定・profile 内に通常版を指す `sqlite_home` や catalog 参照がないこと、専用 `.env` が `0600` であることを確認する。キーの内容は表示しない。
-- `--no-update exec --sandbox read-only --skip-git-repo-check 'Reply with FUGU_ISOLATION_OK only. Do not use tools.'` をラッパーに渡し、実際の API 応答と専用 HOME 内の新規 Session を確認する。失敗時は入口を切り替えない。この確認には Sakana API の利用が発生する。
-
-成功後、main の source から **対象を限定**して適用する。
-
-```bash
-chezmoi diff "$HOME/.local/bin/codex-fugu"
-chezmoi apply --dry-run "$HOME/.local/bin/codex-fugu"
-chezmoi apply -v "$HOME/.local/bin/codex-fugu"
-codex-fugu --status
-```
-
-Mac Fish / Linux Bash で `codex` が通常版、`codex-fugu` が管理ラッパーに解決されることを確認する。通常版設定が変わっていないことも確認する。失敗時はバックアップした旧ランチャーと管理元の変更を戻す。これは従来の共有環境への復帰であり、専用 HOME は調査用に残す。
-
-### base config の管理（マシン単位の opt-in）
-
-分離した Fugu home で Codex が読む base layer は `~/.codex-fugu/config.toml` だけ（`fugu.config.toml` は公式インストーラーが上書きする bundle profile）。この base layer を chezmoi の `modify_` target として管理する。マージは通常版と同じ `scripts/codex-config/merge.py` を使い、`--policy policy-fugu.toml` で Fugu 用ポリシーを選ぶ。
-
-- 宣言する値は `scripts/codex-config/policy-fugu.toml` に置く。すべて **pin**（live に別の値が保存されていても `apply` ごとに戻す）。ADR 0040 で追加した 4 key（`check_for_update_on_startup` / `approval_policy` / `approvals_reviewer` / `features.fast_mode`）は 0.154.0 で受理を実測確認済み（不正値は config load が失敗する）。`approvals_reviewer = "auto_review"` は 0.162.1 + 独自カタログ（`fugu.json`）構成で、レビュアーが `fugu-max`（Sakana API）へ解決され end-to-end の guardian 承認を返すことを実測確認済み。
-  - `plan_mode_reasoning_effort = "xhigh"`: Fugu モデルの catalog は `high` / `xhigh`（`fugu-ultra-v1.1` は `max`）しか宣言せず、CLI の Plan mode 既定 `medium` は Sakana API が拒否する。
-  - `check_for_update_on_startup = false`: Codex 自身の自己更新プロンプトだけを抑止する。**ランチャーの更新フローは維持**する（専用 HOME の CLI 版は bundle が所有し、更新は公式ランチャーの `install.sh` 経由で行う。CLI だけが bundle 検証版からずれる事故を防ぐ）。
-  - `approvals_reviewer = "auto_review"` と `approval_policy = "on-request"`: Approve for me を Fugu home の既定にする。資格のある承認要求を auto-review のレビュアー agent へ回し、sandbox 権限は広げない。TUI の権限コントロール、または 1 回限りの `codex-fugu -c approvals_reviewer="user"` で人間承認へ戻せる（`--approve-for-me` も同じ既定の明示指定として通るが冗長）。vanilla は `guardian_subagent` のままなので、この 2 key は Fugu 専用の起動時既定。
-  - `[pin.features] fast_mode = false`: Fast / priority tier をこの HOME では使わない。
-- 前提は通常版と同じ `sh scripts/codex-config/setup.sh`（[初回準備・依存更新](#初回準備依存更新)）。venv がない場合、Fugu 側の target も適用前に停止する。
-- 有効化はマシン単位の opt-in。`~/.config/chezmoi/chezmoi.toml` の `[data]` に `codexFugu = true` を設定（既存値を書き換え、未設定なら追記）してから `chezmoi init` を実行し、config file を再生成する。キーが未設定なら `chezmoi init` のプロンプトで `yes` と答えてもよい。**一度保存された回答は再質問されない**ため、既に `false` が入っている machine ではプロンプトを待たず data を書き換える（保存済みの値も含めて再質問させるには `chezmoi init --prompt` を使う。`promptBoolOnce` は TTY を要求し、`--promptBool` では埋まらない）。`.chezmoi.toml.tmpl` が変わると chezmoi は `run chezmoi init to regenerate config file` と警告し続けるため、data の手動追記だけで済ませず `chezmoi init` で config file を再生成する。無効のマシンでは `.chezmoiignore` が Fugu source 一式を除外するため `~/.codex-fugu` を作らない。**`~/.codex-fugu` を持つマシンでのみ有効化する**。有効にすると専用 HOME がまだ無い machine でも skeleton を作るため、Fugu を使わない machine では無効のままにする。
-- 反映は main への merge 後: `chezmoi diff --exclude=scripts` で確認し、**full `chezmoi apply`** を実行する。`~/.codex-fugu/config.toml` だけの target 限定 apply は symlink 3 件を作らないため使わない。installer のマーカーブロック、Codex が書く `[projects.*]` / `[hooks.state]`、未知キーは保持される。
-- 収束確認: `chezmoi status ~/.codex-fugu` が空。pin は最初のテーブルより前の top-level に置かれる。
-- 実機確認: `codex-fugu` の新規セッションで Plan mode を 1 往復し、`find ~/.codex-fugu/sessions -name 'rollout-*.jsonl' -exec grep -o '"mode":"plan".\{0,120\}' {} +` が `"reasoning_effort":"xhigh"` を示すことを確認する（`**/` は `globstar` を有効にしていないシェルでは展開されないため `find` を使う）。bundle 更新で `fugu.config.toml` が plan effort を宣言した場合は profile 層が優先されるため、更新後に再確認する。
-
-### 静的ユーザーファイルの共有（symlink）
-
-Fugu home には user-global の指示とロールが無く、分離直後は `AGENTS.md` も `agents/` も rules も効かなかった。vanilla `~/.codex` の同じ内容をコピーせず symlink で共有する。
-
-| target | symlink 先 |
-|---|---|
-| `~/.codex-fugu/AGENTS.md` | `../.codex/AGENTS.md` |
-| `~/.codex-fugu/agents` | `../.codex/agents` |
-| `~/.codex-fugu/rules/managed.rules` | `../../.codex/rules/managed.rules` |
-
-- コピーを持たないため、片側だけ更新されて drift する事故が起きない。vanilla 側の target は既存の chezmoi source が配置する。
-- `skills/pr-review` は共有しない。skill の互換ドリフト時の逃げ道が `codex exec --profile review`（vanilla の review profile を前提）であり、Fugu home にその profile も model provider も無いため。Fugu で `$pr-review` を有効化する変更は行わない。
-- `rules/default.rules`、`skills/.system`、sessions、SQLite、Memory、installer-owned files は非管理のまま。
-- 反映では常に **full `chezmoi apply`** を使う。`~/.codex` 側の target が先に作られるため dangling にならない。target 限定 apply は config だけの適用で symlink を作らないほか、`run_before_` script も実行されないため衝突保護から外れる。gate off の machine では現行の `.chezmoiignore` が一式を除外し、`~/.codex-fugu` も symlink も作らない。
-- 既存の `AGENTS.md` / `agents` / `rules/managed.rules` が real file や directory の場合、`run_before_check-codex-fugu-static-conflicts.sh` が full apply を停止する。内容が必要なら日時付き backup へ退避し、該当 target を削除してから再実行する。
-- 検証:
-
-```sh
-test -L "$HOME/.codex-fugu/AGENTS.md" && test -L "$HOME/.codex-fugu/agents" && \
-  test -L "$HOME/.codex-fugu/rules/managed.rules"
-readlink "$HOME/.codex-fugu/AGENTS.md"
-readlink "$HOME/.codex-fugu/agents"
-readlink "$HOME/.codex-fugu/rules/managed.rules"
-
-# symlink 経由で user-global AGENTS.md が読まれていること（ローカル描画のみで API は呼ばない）
-CODEX_HOME="$HOME/.codex-fugu" "$HOME/.codex-fugu/bin/codex" debug prompt-input | grep -c '## 全般方針'
-```
-
-- 手動確認（debug 面が無いもの）: Fugu 新規セッションで `agents/` のロールが参照できること、`~/.codex-fugu/rules/managed.rules` の prompt が効くこと、`$pr-review` は引けないこと。
-
-### 更新と Memory の扱い
-
-通常起動の公式更新機能は維持する。更新や `--set-key` の子プロセスにも専用環境が渡るため、公式の配置・環境変数の契約が変わらない限り、Fugu や対応 CLI の更新でラッパー編集・chezmoi 再適用は不要。検証時だけ `--no-update` を使う。clone にローカル変更がある場合は更新による破棄を承認せず、先に変更を保護する。
-
-標準の生成 Memory は `CODEX_HOME/memories` に保存されるため、リポジトリに関する記憶も分離対象。リポジトリ内の `AGENTS.md` や文書は引き続き共有する。これは保存先の分離であり、Fugu で Memory の生成・利用が正常に動作することは別途検証する。Memory をこの作業で有効化したり既存状態を移行したりしない。[公式 Memory 説明](https://learn.chatgpt.com/docs/customization/memories) / [環境変数](https://learn.chatgpt.com/docs/config-file/environment-variables)。
-
-fast/service tier は [#366](https://github.com/toku345/dotfiles/issues/366)、auto-review は [#367](https://github.com/toku345/dotfiles/issues/367) で扱う。通常版 HOME に残る Fugu 設定の整理も分離成功後の別作業。旧アンインストーラーは記録済みの `~/.local/bin/codex-fugu` を削除する場合があるため、そのまま実行しない。新旧 CLI の交互利用で Memory が破損すると確認されたわけではなく、分離は未確認の互換性への依存を避けるために行う。
+1. codex-fugu のセッションと、専用 HOME を使うプロセスをすべて終了する。
+2. 残すものを決める。`~/.codex-fugu` には `sessions/`、`history.jsonl`、`memories/`、Memory などの SQLite、`rules/default.rules`、`skills/`、`backups/` がある。残すものは、プロセスの終了後に退避する。`.env` は退避先に含めない。
+3. Sakana の API キーを今後どこでも使わないなら、提供元で失効させる。ファイルを消してもキーは失効しない。
+4. この廃止を含む chezmoi source に切り替える。古い source で apply すると、ラッパーが再び配置される。opt-in が有効な古い source では、`~/.codex-fugu` の管理対象ファイルも作り直される。
+5. `~/.local/bin/codex-fugu` は `.chezmoiremove` にある。次の `chezmoi apply` がこのファイルを消す。`~/.codex-fugu` は自動では消さない。消す場合は、中の `AGENTS.md`、`agents`、`rules/managed.rules` が `~/.codex` への symlink であることを先に確かめる。リンクだけを外し、リンク先の通常版のファイルは消さない。`agents/` のように末尾に `/` を付けない。
+6. 分離前の環境の残りが `~/.codex` にあれば片付ける。`~/.codex` 自体は消さない。
+   - `config.toml` の `# >>> fugu:… >>>` から `# <<< fugu:… <<<` までのブロックと、不要になった Fugu clone の `[projects."…"]`。先に、ほかの設定がその provider を使っていないことを確かめる。このブロックは `chezmoi apply` では消えない。
+   - `fugu.config.toml`、`fugu.json`、`.fugu/`
+   - `.env` の `SAKANA_API_KEY` の行だけ。ほかのキーは残す。値を表示したりログに残したりしない。
+7. `~/.config/chezmoi/chezmoi.toml` の `codexFugu` を消す。`.chezmoi.toml.tmpl` からプロンプトを外したので、`chezmoi init` で config file を再生成する。
+8. Fugu の clone が不要なら、未コミットや未 push の変更がないことを確かめてから消す。
 
 ## 管理するもの
 
@@ -124,9 +44,6 @@ fast/service tier は [#366](https://github.com/toku345/dotfiles/issues/366)、a
 - `private_dot_codex/private_work.config.toml` -> `~/.codex/work.config.toml`（`cx work`）
 - `private_dot_codex/rules/managed.rules` -> `~/.codex/rules/managed.rules`
 - `dot_local/bin/executable_cx` -> `~/.local/bin/cx`
-- `private_dot_codex-fugu/modify_private_config.toml` -> `~/.codex-fugu/config.toml` の per-key 更新（opt-in）
-- `private_dot_codex-fugu/symlink_AGENTS.md` / `symlink_agents` / `rules/symlink_managed.rules` -> `~/.codex` への symlink 共有（opt-in）
-- `.chezmoiscripts/run_before_check-codex-fugu-static-conflicts.sh` -> 既存 real target の置換防止（opt-in）
 
 ## 管理しないもの
 
@@ -138,9 +55,6 @@ fast/service tier は [#366](https://github.com/toku345/dotfiles/issues/366)、a
 - `~/.codex/cache/`
 - `~/.codex/rules/default.rules` (Codex UI が更新する user-local allow rules)
 - `~/.codex/config.toml` の `free` キー: `plugins` / `mcp_servers` / `projects` / `notice` / `hooks.state` / `notify` / `service_tier` / `sandbox_workspace_write.writable_roots`
-- `~/.codex-fugu/skills/`（`pr-review` を含む。review profile が vanilla 前提のため共有しない）
-- `~/.codex-fugu/rules/default.rules`
-- `~/.codex-fugu/fugu.config.toml` / `fugu.json` / `.env` / `bin/` / `packages/` / sessions / SQLite / Memory
 
 ## 運用
 
@@ -196,8 +110,8 @@ setup 同士の二重実行は `setup.lock` ディレクトリで拒否する。
 
 ### 設定の変更
 
-- 編集先は `scripts/codex-config/policy.toml`（通常版 `~/.codex/config.toml`）。分離した Fugu home 用は `scripts/codex-config/policy-fugu.toml`（前述の「base config の管理」）。`[pin]` / `[pin.features]` 等は毎回再適用する値、`[seed]` は未設定時だけ投入する初期値。宣言されていないキーは、次項の移行対象を除き free。
-- サブエージェントは `agents.enabled = true` を pin する。非推奨の `features.multi_agent` は、この pin を持つポリシーで apply のたびに除去する。既存値は bool の場合だけ移行し、型不正や installer 管理ブロックの変更が必要な場合はエラーにする。Fugu ポリシーはこの移行を行わない。警告が残る場合は `/daemon` からバックグラウンドサーバーを再起動する。
+- 編集先は `scripts/codex-config/policy.toml`（通常版 `~/.codex/config.toml`）。`[pin]` / `[pin.features]` 等は毎回再適用する値、`[seed]` は未設定時だけ投入する初期値。宣言されていないキーは、次項の移行対象を除き free。
+- サブエージェントは `agents.enabled = true` を pin する。非推奨の `features.multi_agent` は、この pin があるポリシーで apply のたびに除去する。既存値は bool の場合だけ移行し、型不正や installer 管理ブロックの変更が必要な場合はエラーにする。警告が残る場合は `/daemon` からバックグラウンドサーバーを再起動する。
 - seed の現在値が宣言と異なる場合は保持し、stderr にキー名だけ警告する。宣言値が現在値とは限らない。
 - 通常版は `model = "gpt-6.2-sol"` / `model_reasoning_effort = "medium"` / `plan_mode_reasoning_effort = "xhigh"` を pin とする。起動設定を端末間で揃え、計画時の検討を重視するため、Codex 側のデフォルト追従から明示設定へ変更した。TUI で保存した異なる値も次回 apply で戻る。
 - 反映は次節の対象限定 diff / dry-run・承認・apply の手順に従う。マージ前の worktree でも検証できる。hash gate・ACK・手動 merge は不要。
@@ -264,7 +178,6 @@ export CODEX_CONFIG_TEST_PYTHON="$policy_test_root/data/codex-config-policy/venv
 "$CODEX_CONFIG_TEST_PYTHON" -B tests/codex/test_config_policy.py
 "$CODEX_CONFIG_TEST_PYTHON" -B tests/codex/test_config_setup.py
 bats tests/bats/test_codex_config_policy.bats
-bats tests/bats/test_codex_fugu_config_policy.bats
 ```
 
 Python テストには `chezmoi` が必要。Bats は依存未準備を skip せず失敗として扱う。テスト内の HOME・XDG・chezmoi source/destination/state はすべて一時領域を使う。
@@ -308,9 +221,7 @@ chezmoi apply -v "$HOME/.local/bin/cx" "$HOME/.codex/quick.config.toml" "$HOME/.
 
 quick / work profile は `model` / `model_reasoning_effort` / `plan_mode_reasoning_effort` の 3 key だけを持つ。独立環境ではなく、同じ `CODEX_HOME` の共通設定・認証・履歴を利用する。既存 review profile と同じ直接管理方式なので、config policy（`policy.toml`）の対象ではない。
 
-関係する優先順位は共通設定 → 選択 profile → trusted project config → CLI override。`cx` は profile を選ぶだけで、project の model / effort や明示的な Codex 引数による上書きを防がない。
-
-Fugu は `cx` ではなく `codex-fugu`（専用 HOME）を使う。Fugu 側の起動時既定は専用 HOME の config policy が持つ（前述の「base config の管理」）。`cf` のような別ランチャーは作らない。
+関係する優先順位は共通設定 → 選択 profile → trusted project config → CLI override。`cx` は profile を選ぶだけで、project の model / effort や明示的な Codex 引数による上書きを防がない。`cf` のような別ランチャーは作らない。codex-fugu は廃止した。後始末は [codex-fugu の廃止](#codex-fugu-の廃止) を参照する。
 
 ## local-only とする section
 
@@ -340,7 +251,7 @@ experimental_mode = true
 
 `$plan-review-handoff` に `prepare` / `review` / `assess` と対象を添えると、相手向け依頼文の準備、受け取った計画のレビュー、元の作成元での指摘の採否判断を行う。[共通手順と依頼文](plan-review-handoff.md)を参照。
 
-Codex の入口は `~/.agents/skills/plan-review-handoff/` に配置する。Claude Code の入口と手順は同じ正本から生成する。対象環境・実際に確認した読み込み・未検証範囲は [Issue #418](https://github.com/toku345/dotfiles/issues/418)に分けて記録する。既存の `~/.codex/skills/` は移行せず、Fugu での利用は未検証とする。
+Codex の入口は `~/.agents/skills/plan-review-handoff/` に配置する。Claude Code の入口と手順は同じ正本から生成する。対象環境・実際に確認した読み込み・未検証範囲は [Issue #418](https://github.com/toku345/dotfiles/issues/418)に分けて記録する。既存の `~/.codex/skills/` は移行しない。
 
 ## teachとco-devの使い分け
 
@@ -381,7 +292,7 @@ finder=/absolute/path/to/cc-session-finder
 
 評価時の upstream では `sessions` は MCP-shaped query の **debug harness** と位置づけられていた。手動で導入・更新した版で同じ操作が使えるとは保証しない。検索時の索引更新に失敗しても、stderr に警告を出して古い索引を検索し、終了コード 0 を返す場合がある。終了コード 0 や検索 0 件だけでは、最新ログを検索できた証拠にしない。`--no-update` は索引コピー等の意図的な読み取りに限って使う。
 
-対象はその端末の `~/.claude/projects` と `~/.codex` にあるログ・state DB、および既存のローカル索引であり、端末間同期は行わない。評価時の版は tool process の HOME を基準にこれらを解決していた。手動導入版でも custom agent home / Fugu が自動的に対象になるとは扱わず、対象を確認する。元ログが消えて索引だけに残る archive もある。`prune` / `--reset` はその内容を失い得るため、通常の検索・移行・復旧の第一手には使わない。会話本文や索引は公開 Issue / PR に転載しない。
+対象はその端末の `~/.claude/projects` と `~/.codex` にあるログ・state DB、および既存のローカル索引であり、端末間同期は行わない。評価時の版は tool process の HOME を基準にこれらを解決していた。手動導入版でも既定以外の home が自動的に対象になるとは扱わず、対象を確認する。元ログが消えて索引だけに残る archive もある。`prune` / `--reset` はその内容を失い得るため、通常の検索・移行・復旧の第一手には使わない。会話本文や索引は公開 Issue / PR に転載しない。
 
 ### 既存端末の MCP 登録を移行する
 
@@ -390,7 +301,7 @@ finder=/absolute/path/to/cc-session-finder
 端末ごとに次のチェックリストを使う。文書やコードの完成を、全端末の移行完了と混同しない。
 
 - [ ] 対象端末で実際に使用する chezmoi source / HEAD を確認し、旧 cc-session-finder setup script を含まない版へ同期する。旧 source からの apply は再導入・再登録を起こし得る。worktree を使う場合は source を明示する。live apply を行う場合は [AGENTS.md](../AGENTS.md#chezmoi-operations) に従い別途承認を得る。source script の廃止を確認するためだけの live apply は不要。
-- [ ] 実行 binary の path と各 client の home / scope / command / args / env 等を確認する。既定以外の project / custom home / Fugu の登録を推測しない。不明な登録は解除せず確認待ちにする。
+- [ ] 実行 binary の path と各 client の home / scope / command / args / env 等を確認する。既定以外の project や custom home の登録を推測しない。不明な登録は解除せず確認待ちにする。
 - [ ] 対象設定を permission / symlink 状態ごと私的に退避し、復元に必要な entry を記録する。credential を含む設定や backup をコミット・公開しない。
 - [ ] 現行 CLI の help を確認して、対象 entry だけを解除する。既定 home / Claude user scope の例は次のとおり。project / custom home にそのまま適用しない。
 

@@ -50,10 +50,10 @@ trust_level = "trusted"
 [tui]
 status_line_use_colors = false
 
-# >>> fugu:model_providers.sakana >>>
-[model_providers.sakana]
-name = "Sakana API"
-# <<< fugu:model_providers.sakana <<<
+# >>> vendor:model_providers.example >>>
+[model_providers.example]
+name = "Example API"
+# <<< vendor:model_providers.example <<<
 EOF
 }
 
@@ -98,9 +98,9 @@ assert data["plan_mode_reasoning_effort"] == "xhigh"
   grep -qxF 'writable_roots = ["/w"]' "$OUT"
   grep -qxF 'trust_level = "trusted"' "$OUT"
   grep -qxF 'prevent_idle_sleep = true' "$OUT"
-  grep -qxF '# >>> fugu:model_providers.sakana >>>' "$OUT"
-  grep -qxF 'name = "Sakana API"' "$OUT"
-  grep -qxF '# <<< fugu:model_providers.sakana <<<' "$OUT"
+  grep -qxF '# >>> vendor:model_providers.example >>>' "$OUT"
+  grep -qxF 'name = "Example API"' "$OUT"
+  grep -qxF '# <<< vendor:model_providers.example <<<' "$OUT"
   toml_valid "$OUT"
 }
 

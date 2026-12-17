@@ -57,7 +57,7 @@ chezmoi apply
 3. macOS 専用設定を [`.chezmoiignore`](../.chezmoiignore) の OS 分岐でスキップ（除外対象の正確な一覧は同ファイルを参照）
 4. `~/.bashrc`, `~/.bash_profile`, `~/.config/starship.toml` などを配置
 
-適用後は `~/.homebrew/brew.env` によりBottle attestationが有効になります。後続のHomebrew操作前に `gh auth status` を確認し、未認証なら `gh auth login -h github.com` を実行してください。更新時は [Homebrew 更新手順](homebrew-update.md) に従います。
+適用後は `~/.homebrew/brew.env` によりBottle attestationが有効になります。後続のHomebrew操作前に `gh auth status` を確認し、未認証なら `gh auth login -h github.com --expiring` を実行し、[security.md の GitHub CLI Token](security.md#github-cli-token) の完了条件を確認してください。更新時は [Homebrew 更新手順](homebrew-update.md) に従います。
 
 ### Step 5: ログインシェルを bash に切り替え (optional)
 
