@@ -125,13 +125,17 @@ exec(source)
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
-    def test_smoke_check_covers_every_policy(self):
+    def test_smoke_check_requires_policy_toml(self):
         project = self.base / "project"
         shutil.copytree(SETUP.parent, project, ignore=shutil.ignore_patterns("__pycache__", ".venv"))
         intact = subprocess.run(["/bin/sh", str(project / "setup.sh")], env=self.env,
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(intact.returncode, 0, intact.stderr)
-        (project / "policy-fugu.toml").write_text("[pin]\n[seed]\n")
+        (project / "policy-extra.toml").write_text("[pin]\n[seed]\n")
+        extra = subprocess.run(["/bin/sh", str(project / "setup.sh")], env=self.env,
+                               capture_output=True, text=True, timeout=30)
+        self.assertEqual(extra.returncode, 0, extra.stderr)
+        (project / "policy.toml").write_text("[pin]\n[seed]\n")
         broken = subprocess.run(["/bin/sh", str(project / "setup.sh")], env=self.env,
                                 capture_output=True, text=True, timeout=30)
         self.assertNotEqual(broken.returncode, 0)
