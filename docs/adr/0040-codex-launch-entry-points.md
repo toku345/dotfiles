@@ -12,6 +12,8 @@ Amended (2026-10-20): 通常起動を `gpt-6.1-sol` / `medium`、Plan mode を `
 
 Amended (2026-11-18): 通常起動と quick を `gpt-6.2-sol`、work を `gpt-6.2-astra` に更新する。通常・Plan の effort は維持する。
 
+Amended (2026-12-04): Fugu の起動入口 `codex-fugu` と `policy-fugu.toml` の起動時既定は廃止した。決定 1 の「Fugu は `cx` ではなく `codex-fugu` を使う」、決定 2、決定 3、決定 4、および決定 5 の「Fugu は独立した policy を維持する」は取り消した。`cx` と通常版の model / effort の pin は有効なまま。後始末は [docs/codex.md](../codex.md#codex-fugu-の廃止) を参照する。
+
 Amended (2026-12-17): 通常起動、quick、work、レビュー用の3つの profile を `gpt-6.3-astra` に揃えて試用する。事前比較では Sol より短時間で終わったため、通常・Plan の effort を維持して、実作業での待ち時間、手戻り、利用量、レビューの見落としを確認する。
 
 ## Context

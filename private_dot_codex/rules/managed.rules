@@ -1,5 +1,3 @@
-# Managed Codex approval-review requests (also shared with Fugu).
-#
 # Codex may append broad allow rules to ~/.codex/rules/default.rules from the
 # approval UI. Matching prompt rules take precedence over matching allow rules.
 # With automatic review enabled, prompt routes to the reviewer, not necessarily
