@@ -51,7 +51,7 @@ capture_startup() {
       # Do not run optional prompt or version-manager integrations from the host.
       command() {
         case "$1:${2:-}" in
-          -v:mise|-v:asdf|-v:starship|-v:direnv) return 1 ;;
+          -v:mise|-v:asdf|-v:starship) return 1 ;;
           *) builtin command "$@" ;;
         esac
       }

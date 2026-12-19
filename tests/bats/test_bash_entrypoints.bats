@@ -156,7 +156,7 @@ COMPETITOR
 
 run_bash_startup() {
   run env PATH="/usr/bin:/bin:$PATH" "$BASH5_BIN" --noprofile --norc -c '
-    asdf() { :; }; starship() { :; }; direnv() { :; }
+    asdf() { :; }; starship() { :; }
     source "$1"
     bash -c '\''printf "Shell PATH runtime: %s %s\n" "$BASH" "$BASH_VERSION"; [[ "$BASH" -ef "$BASH5_BIN" ]] && (( BASH_VERSINFO[0] >= 5 ))'\''
   ' -- "$1"
@@ -171,7 +171,6 @@ run_fish_startup() {
   run env MISE_FISH_AUTO_ACTIVATE=0 PATH="/usr/bin:/bin:$PATH" XDG_CONFIG_HOME="$config_home" XDG_DATA_HOME="$config_home/data" fish -c '
     function fish_config; end
     function starship; end
-    function direnv; end
     function shadowenv; end
     source $argv[1]
     bash -c '\''printf "Shell PATH runtime: %s %s\n" "$BASH" "$BASH_VERSION"; [[ "$BASH" -ef "$BASH5_BIN" ]] && (( BASH_VERSINFO[0] >= 5 ))'\''
@@ -223,12 +222,13 @@ isolated_chezmoi() {
     --config "$CM_ROOT/config.toml" --persistent-state "$CM_ROOT/state.boltdb" "$@"
 }
 
-@test "existing installer state is preserved and only Bash setup runs once" {
-  local old="$REPO_ROOT/.chezmoiscripts/run_once_before_install-minimum-packages.sh"
+@test "only Bash setup runs once by default, even with the previous installer hash" {
+  local installer="$REPO_ROOT/.chezmoiscripts/run_once_before_install-minimum-packages.sh"
   local old_hash=71813762e711bc3211b0877a587494b0581f0101ffb864aab1a07a3e080cc660
-  # This content hash is the current installer. Changing it requires an
-  # explicit replay/migration decision, not a silent package-list edit.
-  [[ "$(shasum -a 256 "$old" | cut -d ' ' -f 1)" == "$old_hash" ]]
+  # Changing run_once_ content still requires a replay decision for opt-in hosts.
+  local current_hash=5934e6846e555ce4f6aed17d6f26b2de8b510fefb5c39fd8dbbf41a8834a75ae
+  [[ "$(shasum -a 256 "$installer" | cut -d ' ' -f 1)" == "$current_hash" ]]
+  unset DOTFILES_INSTALL_PACKAGES
   CM_ROOT="$BATS_TEST_TMPDIR/cm"
   CHEZMOI_BIN="$(type -P chezmoi)"
   local scripts="$CM_ROOT/source/.chezmoiscripts" seed_hash seed_state
@@ -242,8 +242,11 @@ isolated_chezmoi() {
   # Model an existing machine using a genuine successful script-state value.
   isolated_chezmoi state set --bucket=scriptState --key="$old_hash" --value="$seed_state"
   rm "$scripts/run_once_before_seed.sh"
-  cp "$old" "$scripts/"
+  cp "$REPO_ROOT/.chezmoiignore" "$CM_ROOT/source/"
+  cp "$installer" "$scripts/"
   cp "$REPO_ROOT/.chezmoiscripts/run_once_before_install-bash.sh" "$scripts/"
+  printf '#!/bin/sh\nexit 97\n' > "$CM_ROOT/bin/sudo"
+  chmod +x "$CM_ROOT/bin/sudo"
   cat > "$CM_ROOT/bin/brew" <<'BREW'
 #!/bin/sh
 printf '%s\n' "$*" >> "$BREW_TEST_LOG"
@@ -261,9 +264,12 @@ BREW
   run -0 isolated_chezmoi apply
   [[ "$(cat "$BREW_TEST_LOG")" == 'install bash' ]]
 
-  # Prove a content change would select the old installer again, without
-  # executing package operations or touching real chezmoi state.
-  printf '\n# changed fixture content\n' >> "$scripts/${old##*/}"
+  # Only an explicit bootstrap may select the changed package list.
+  export DOTFILES_INSTALL_PACKAGES=1
   run -0 isolated_chezmoi apply --dry-run --verbose
   [[ "$output" == *'Minimum package installation'* ]]
+  [[ "$output" != *'brew install bash'* ]]
+  isolated_chezmoi state set --bucket=scriptState --key="$current_hash" --value="$seed_state"
+  run -0 isolated_chezmoi apply --dry-run --verbose
+  [[ "$output" != *'Minimum package installation'* ]]
 }

@@ -28,12 +28,16 @@ per machine.
 chezmoi init toku345
 cd "$(chezmoi source-path)"
 sh scripts/codex-config/setup.sh
-chezmoi apply
+DOTFILES_INSTALL_PACKAGES=1 chezmoi apply
 ```
+
+新規端末でのみ、上のコマンドに `DOTFILES_INSTALL_PACKAGES=1` を付けます。通常は
+未設定のままにしてください。既存端末では、[direnv からの移行](docs/mise.md#direnv-からの移行)
+を確認してからシェル設定を反映してください。
 
 `setup.sh` installs a dedicated Python with uv and prepares the locked config
 dependencies before the first status/diff/apply; see
-[runtime setup and updates](docs/codex.md#初回準備依存更新). `chezmoi apply`
+[runtime setup and updates](docs/codex.md#初回準備依存更新). The bootstrap above
 installs the remaining packages, deploys the dotfiles, and applies the
 `~/.codex/config.toml` per-key policy. A previously deployed
 `~/.local/bin/codex-fugu` is removed by that apply. `~/.codex-fugu` is not.

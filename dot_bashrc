@@ -109,10 +109,7 @@ fi
 # Starship prompt
 command -v starship &>/dev/null && eval "$(starship init bash)"
 
-# direnv
-command -v direnv &>/dev/null && eval "$(direnv hook bash)"
-
-# Prompt initializers above can replace PROMPT_COMMAND. Register afterwards,
+# Starship can replace PROMPT_COMMAND. Register afterwards,
 # after existing hooks capture the command status, and do not stack on re-source.
 if [[ "$_mise_java_hook_enabled" == 1 ]]; then
     PROMPT_COMMAND="${PROMPT_COMMAND:-}"

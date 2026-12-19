@@ -115,8 +115,46 @@ bash の PATH 方針は維持します。`~/.bun/bin`、`~/.cargo/bin`、`~/.loc
 
 失敗が手順6の前なら旧 bash 設定を維持して asdf で継続します。切替後ならバックアップの `~/.bashrc` を権限・symlink を含めて復元し、必要なら mise 設定も配置前状態へ戻します。復元確認は mise の PATH を継承しない新規ログイン環境で行います。導入済み mise ツールと source の変更は自動削除しません。
 
+## direnv からの移行
+
+ディレクトリ移動で読み込んだ秘密情報が AI や子プロセスに渡るのを防ぐため、Linux の Bash と macOS の Fish では direnv の自動読み込みをやめます。mise は [ADR 0041](adr/0041-mise-for-cli-and-runtime-management.md) の shims を継続します。
+
+Mac では Homebrew の `vendor_conf.d/direnv.fish` が `config.fish` より先に実行されます（[#455](https://github.com/toku345/dotfiles/issues/455)）。direnv が残っている端末でも起動しないように、ユーザーの `conf.d` に同名のファイルを置きます。Linux の Fish は管理対象外のため、使っている場合は自動読み込みが残っていないか個別に確認してください。
+
+### 反映前の確認
+
+1. Linux、個人 Mac、会社 Mac でそれぞれ、作業先と親ディレクトリの `.envrc`、ローカルのシェル設定、Git hook、IDE の direnv 連携を調べます。Mac では引き続き有効な Shadowenv の `.shadowenv.d` も確認します。例として `find ~/works -name .envrc -print` で場所だけを列挙できます。
+2. 空ファイルは移行不要です。それ以外は本人が信頼できるターミナルで用途と権限を確認します。調査のための `source`、`direnv allow`、変数一覧の出力は避けます。用途が不明なものや他ユーザーから読み書きできるものは、確認が済むまでその端末への反映を保留します。
+3. 以下の単位で移行し、クリーンなシェルから通常のビルド・テストが動くことを確かめます。現在の通常モードでは `mise exec` や `mise run` が設定を暗黙に信頼する場合があります。実行前に設定と参照先の内容を確認してください。プロジェクトの変更、実ファイルや信頼記録の削除、アンインストールはそれぞれ別に判断します。
+
+| 用途 | 移行先と確認方法 |
+| --- | --- |
+| ランタイム | 既存のバージョン指定を尊重し、shims の解決先とバージョンを確認 |
+| 秘密を含まない変数 | 共通なら mise の `[env]`、用途が限られるならタスク内に設定。`mise exec -- <command>` など実際の利用経路で確認 |
+| 起動処理 | 内容を確認した明示実行の `mise run <task>` に分離 |
+| 認証情報 | 本人が 1Password に移し、専用ターミナルで信頼できるコマンドにだけ [`op run`](https://developer.1password.com/docs/cli/reference/commands/run/) で渡す。子プロセスにも渡るため、AI CLI や汎用シェルはその配下で起動しない |
+
+### 既存端末への反映と復元
+
+[反映手順](../AGENTS.md#chezmoi-operations) に従い、Linux は `~/.bashrc`、Mac は `~/.config/fish/config.fish` と `~/.config/fish/conf.d/direnv.fish` を対象にします。既存ファイルは権限と symlink を含めて退避し、元々なかったファイルも記録します。`--exclude=scripts` 付きで diff・dry-run を確認し、明示合意後に適用して読み返します。
+
+パッケージの一括導入は [`run_once_` が内容の変更で再実行される](https://www.chezmoi.io/user-guide/use-scripts-to-perform-actions/) ため、通常の apply から除外しています。既存端末では `DOTFILES_INSTALL_PACKAGES` を設定しません。
+
+起動済みのシェルや tmux サーバーには以前の hook や環境変数が残り得ます。旧環境を継承しない新規ログインで、direnv hook がなく、Starship、shims、`JAVA_HOME` と普段の Git hook が動くことを確認します。Mac では Shadowenv の動作も確認します。問題があれば、新規作成したファイルを取り除き、退避した設定を復元します。信頼済みの作業先を確認してから新規ログインで再検証します。
+
+`.envrc` は引き続き Git の除外対象です。hook の廃止だけでは、ファイルの読み書きや新規作成、別のツールによる読み込みは防げません。
+
+### mise の信頼管理を有効にする前に
+
+Linux arm64 の mise 2026.12.5 で、一時 HOME とダミーのツールを使い、`[settings]` の `paranoid = ["config", "env_files"]` を検証しました。管理設定への導入は保留しています。
+
+- 未承認の `mise.toml` では `mise exec` と `mise run` が停止し、設定、`env._.file`、`env._.source` の変更後には再承認が必要でした。別の clone と worktree でも個別の承認が必要です。`mise run` の承認済みタスクは Codex の sandbox 内では出力後にタイムアウトし、同じ内容を sandbox 外の一時 HOME で実行すると正常終了しました。
+- `.python-version`、`.node-version`、`.nvmrc`、`.tool-versions` も対象です。未承認の `.python-version` だけでも `mise which java` が失敗します。Bash・Fish のプロンプトでは解決失敗が表示されず、hook が設定する `JAVA_HOME` は空になり得ます。shims を使う非対話シェルや Git hook の失敗も確認してください。
+- 引数なしの `mise trust` では参照先のスクリプトが承認時にも実行されました。この設定を使う場合は、本人が参照先まで確認し、必要なファイルを `mise trust <path>` で一つずつ指定してください。通常モードではパスを指定してもディレクトリ単位で信頼されました。
+- 同じ権限のプロセスから非対話で承認できるため、[Paranoid Mode](https://mise.jdx.dev/paranoid.html) 単独では本人だけに承認を限定できません。AI からの信頼操作と設定・信頼記録への書き込みの制限は別途必要です。
+
 ## 新しいマシン
 
-chezmoi は mise を導入しません。`chezmoi apply` → `gh auth login -h github.com --expiring` ([security.md の GitHub CLI Token](security.md#github-cli-token)) → `brew install mise` → `cd ~` → `mise install` の順に実行してください。gh は bootstrap が Homebrew で導入済みです (mise の gh とは別。bootstrap に必要なので Homebrew の gh は残します)。apply で `~/.homebrew/brew.env` が配置されるので、mise は attestation 検証付きで入ります。`~/.tool-versions` のないマシンでは、`mise install` で shims ができた時点で shell が mise に切り替わります。途中で失敗しても切り替わるため、`mise ls --missing` で何も表示されないことを確認してください。
+chezmoi は mise を導入しません。[初期導入](../README.md#2-bootstrap-the-dotfiles) → `gh auth login -h github.com --expiring` ([security.md の GitHub CLI Token](security.md#github-cli-token)) → `brew install mise` → `cd ~` → `mise install` の順に実行してください。gh は bootstrap が Homebrew で導入済みです (mise の gh とは別。bootstrap に必要なので Homebrew の gh は残します)。apply で `~/.homebrew/brew.env` が配置されるので、mise は attestation 検証付きで入ります。`~/.tool-versions` のないマシンでは、`mise install` で shims ができた時点で shell が mise に切り替わります。途中で失敗しても切り替わるため、`mise ls --missing` で何も表示されないことを確認してください。
 
 既存 Linux の移行ではこの新規マシン向け順序を使わず、上記の二段階適用を使ってください。

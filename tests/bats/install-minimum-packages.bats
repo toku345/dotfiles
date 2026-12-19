@@ -98,7 +98,7 @@ setup() {
   diff_log "$BREW_LOG" <<'EOF'
 update
 install coreutils git gitleaks git-delta starship fzf eza bat fd ripgrep
-install tmux direnv shadowenv asdf age fish nano aspell gh herdr
+install tmux shadowenv asdf age fish nano aspell gh herdr
 install --cask karabiner-elements
 install --cask font-fira-code-nerd-font font-fira-mono-nerd-font font-hack-nerd-font font-hackgen-nerd
 EOF
@@ -121,7 +121,7 @@ EOF
   diff_log "$BREW_LOG" <<'EOF'
 shellenv
 update
-install gh tmux starship fzf eza bat fd ripgrep git-delta direnv nano aspell gitleaks asdf herdr
+install gh tmux starship fzf eza bat fd ripgrep git-delta nano aspell gitleaks asdf herdr
 EOF
 }
 
