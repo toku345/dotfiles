@@ -113,7 +113,7 @@ setup 同士の二重実行は `setup.lock` ディレクトリで拒否する。
 - 編集先は `scripts/codex-config/policy.toml`（通常版 `~/.codex/config.toml`）。`[pin]` / `[pin.features]` 等は毎回再適用する値、`[seed]` は未設定時だけ投入する初期値。宣言されていないキーは、次項の移行対象を除き free。
 - サブエージェントは `agents.enabled = true` を pin する。非推奨の `features.multi_agent` は、この pin があるポリシーで apply のたびに除去する。既存値は bool の場合だけ移行し、型不正や installer 管理ブロックの変更が必要な場合はエラーにする。警告が残る場合は `/daemon` からバックグラウンドサーバーを再起動する。
 - seed の現在値が宣言と異なる場合は保持し、stderr にキー名だけ警告する。宣言値が現在値とは限らない。
-- 通常版は `model = "gpt-6.2-sol"` / `model_reasoning_effort = "medium"` / `plan_mode_reasoning_effort = "xhigh"` を pin とする。起動設定を端末間で揃え、計画時の検討を重視するため、Codex 側のデフォルト追従から明示設定へ変更した。TUI で保存した異なる値も次回 apply で戻る。
+- 通常版は `model = "gpt-6.3-astra"` / `model_reasoning_effort = "medium"` / `plan_mode_reasoning_effort = "xhigh"` を pin とする。起動設定を端末間で揃え、計画時の検討を重視するため、Codex 側のデフォルト追従から明示設定へ変更した。TUI で保存した異なる値も次回 apply で戻る。
 - 反映は次節の対象限定 diff / dry-run・承認・apply の手順に従う。マージ前の worktree でも検証できる。hash gate・ACK・手動 merge は不要。
 - 旧 baseline / hash state が残る場合は、内容を確認して `rm -f ~/.codex/config.chezmoi.toml ~/.codex/.baseline-hash` で削除する。
 
@@ -131,7 +131,7 @@ TOML Kit で構文を解析し、値と型で比較する。出力前に再解�
    validation_targets=("$HOME/.codex/config.toml")
    ```
 
-   GPT-6.2 移行では、`cx` と5つの profile を同じ配列に追加する。ランチャーが quick／work の内容を照合するため、7ファイルをまとめて適用する。
+   全プロファイルのモデルを更新する場合は、`cx` と5つの profile を同じ配列に追加する。ランチャーが quick／work の内容を照合するため、7ファイルをまとめて適用する。
 
    ```bash
    validation_targets+=(
@@ -160,9 +160,9 @@ TOML Kit で構文を解析し、値と型で比較する。出力前に再解�
    chezmoi --source "$validation_source" diff --exclude=scripts "${validation_targets[@]}"
    ```
 
-5. 明示上書きのない新規セッションで通常・Plan 各1ターンを実行し、セッション記録の実効設定がそれぞれ `gpt-6.2-sol` / `medium`、`gpt-6.2-sol` / `xhigh` であることを確認する。自動テスト・live 適用・実行確認の結果は分けて報告し、検証状態を維持したか復元したかも記載する。apply の承認に PR のマージ承認は含まれない。
+5. 通常起動・`cx quick`・`cx work` は、明示上書きのない新規セッションで通常・Plan 各1ターンの実効モデルと effort を[起動入口の表](#ターミナルの起動入口-cx)と照合する。レビュー用の3入口は [review profile](#review-profile) の手順で確認する。自動テスト・live 適用・実行確認の結果は分けて報告し、検証状態を維持したか復元したかも記載する。apply の承認に PR のマージ承認は含まれない。
 
-GPT-6.2 移行時は、`cx quick` と `cx work` も新規セッションで通常・Plan 各1ターンを実行し、[起動入口の表](#ターミナルの起動入口-cx)の値を確認する。レビュー用の3入口は [review profile](#review-profile) の手順で確認する。
+GPT-6.3 Astra の試用では、通常起動・`cx quick`・`cx work` の実行確認は日常利用時に行う。マージ前の試用中に旧設定の source から apply するとモデルが元に戻る。
 
 pin は apply 時の再設定であり、起動時の強制ではない。profile・trusted project config・CLI 引数による明示上書きは引き続き利用できる。
 
@@ -188,9 +188,9 @@ Python テストには `chezmoi` が必要。Bats は依存未準備を skip せ
 
 | 入口 | 選び方 | モデル | 通常モードの effort | Plan mode の effort |
 | --- | --- | --- | --- | --- |
-| `codex` | 通常の作業 | `gpt-6.2-sol` | `medium` | `xhigh` |
-| `cx quick` | 方針・範囲・検証方法が明確で、やり直しやすい作業 | `gpt-6.2-sol` | `low` | `medium` |
-| `cx work` | 不確実な作業、迷う場合 | `gpt-6.2-astra` | `high` | `xhigh` |
+| `codex` | 通常の作業 | `gpt-6.3-astra` | `medium` | `xhigh` |
+| `cx quick` | 方針・範囲・検証方法が明確で、やり直しやすい作業 | `gpt-6.3-astra` | `low` | `medium` |
+| `cx work` | 不確実な作業、迷う場合 | `gpt-6.3-astra` | `high` | `xhigh` |
 
 quick は変更行数の少なさや Fast モードを意味しない。Plan mode でも選択したモデルを使い、effort は profile の `plan_mode_reasoning_effort` から選ぶ。通常起動の Plan effort は共通設定で `xhigh` に固定する。profile 選択は Plan への切替ではない。`deep`、自動選択、自動昇格、独自の選択メニューは提供しない。
 
@@ -346,11 +346,11 @@ status line の項目ごとの色表示は `status_line_use_colors = true` で�
 
 ## review profile
 
-レビュー用途では、直接 chezmoi 管理する独立 profile でモデルと reasoning effort を選ぶ。通常レビューは GPT-6.2 Sol、複雑なレビューと監査は GPT-6.2 Astra を使う。
+レビュー用の3つの profile は chezmoi で直接管理する。GPT-6.3 Astra に揃え、用途に応じて reasoning effort を変える。
 
-- `review.config.toml`: `gpt-6.2-sol` / `medium`
-- `review_deep.config.toml`: `gpt-6.2-astra` / `high`
-- `review_audit.config.toml`: `gpt-6.2-astra` / `xhigh`
+- `review.config.toml`: `gpt-6.3-astra` / `medium`
+- `review_deep.config.toml`: `gpt-6.3-astra` / `high`
+- `review_audit.config.toml`: `gpt-6.3-astra` / `xhigh`
 
 これらの profile は `agents.enabled = true` でサブエージェントを有効にする。runtime はモデル名から推測せず、新規プロセスが公開する tool schema で V1/V2 の対応を確認する。`approval_policy = "on-request"`、`sandbox_workspace_write.network_access = false`、`features.network_proxy = true` は `~/.codex/config.toml` の `pin` から継承し、review profile 側では上書きしない。`~/.codex/config.toml` の local-only section は持たず、`~/.codex/<profile>.config.toml` として直接管理するため、profile の更新は pin/seed ポリシーの対象ではない。通常 session のポリシーは `scripts/codex-config/policy.toml` が管理する。`sandbox_mode` は各 review profile にも同じ値を明示する。static verifier は checked-in の継承構造を固定し、Codex CLI が実際に layer した値は isolated smoke の turn context で確認する。
 
@@ -367,6 +367,8 @@ codex exec --profile review -C <repo> '$pr-review --base <base>'
 base を省略した auto-PR 経路では、`gh pr view` と fresh fetch をまず通常 sandbox で試す。sandbox/network policy や保護された `.git/FETCH_HEAD` に拒否された場合だけ、同一 command を approval 付きの scoped escalation で1回再試行する。profile 全体の network access や sandbox 権限は広げず、通常の Git/auth/ref error は昇格しない。offline または approval なしで実行する場合は immutable commit OID を `--base` に指定する。
 
 checked-in の legacy V1 profile は置かない。
+
+通常起動と `review` はモデルと effort が同じなので、読み込み漏れを検出するには検証用に複製した `CODEX_HOME` の共通 `model_reasoning_effort` だけを `low` にして3つの profile を試す。
 
 runtime smoke は credentials と server-side model catalog に依存するため CI ではなく手動で行う。プロファイル名や終了コードだけで成功とせず、親子の実効モデル・effort・sandbox・承認設定と、実際の collaboration 呼び出し・結果受領・終了を確認する。存在しない profile でも既定値で起動する場合があるため、実効設定の不一致は検証失敗として扱う。merge 前は原則として isolated `CODEX_HOME` と `/tmp` の fixture を使う。実環境での検証が必要なら、ルート `AGENTS.md` の手順に従い、対象・source・復元方法を示して明示承認を得たうえで、マージ前でも対象限定の `chezmoi apply` を実行できる。apply・動作確認の承認は PR のマージ承認を含まない。
 

@@ -25,7 +25,7 @@ setup() {
 
   cat >"$FIXTURE" <<'EOF'
 approval_policy = "never"
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 plan_mode_reasoning_effort = "low"
 sandbox_mode = "danger-full-access"
@@ -76,7 +76,7 @@ toml_valid() {
 import sys, tomllib
 with open(sys.argv[1], "rb") as stream:
     data = tomllib.load(stream)
-assert data["model"] == "gpt-6.2-sol"
+assert data["model"] == "gpt-6.3-astra"
 assert data["model_reasoning_effort"] == "medium"
 assert data["plan_mode_reasoning_effort"] == "xhigh"
 ' "$OUT"
@@ -106,7 +106,7 @@ assert data["plan_mode_reasoning_effort"] == "xhigh"
 
 @test "does not rewrite an array pin that Codex reformatted" {
   cat <<'EOF' | merge
-model = "gpt-6.1-sol"
+model = "gpt-6.2-astra"
 [tui]
 status_line = [
   "model-with-reasoning",
@@ -127,7 +127,7 @@ EOF
 
 @test "restores a live model and both efforts to their pins without warnings" {
   merge <"$FIXTURE"
-  grep -qxF 'model = "gpt-6.2-sol"' "$OUT"
+  grep -qxF 'model = "gpt-6.3-astra"' "$OUT"
   grep -qxF 'model_reasoning_effort = "medium"' "$OUT"
   grep -qxF 'plan_mode_reasoning_effort = "xhigh"' "$OUT"
   [ ! -s "$ERR" ]

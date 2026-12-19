@@ -93,21 +93,14 @@ def main() -> None:
     policy_text = (REPO_ROOT / "scripts/codex-config/policy.toml").read_text()
     mutations = [
         (
-            f"{name} {label}",
+            f"{name} regression to {wrong}",
             f"private_dot_codex/private_{name}.config.toml",
-            f'model = "{model}"',
+            'model = "gpt-6.3-astra"',
             f'model = "{wrong}"',
-            f"model must be {model!r}",
+            "model must be 'gpt-6.3-astra'" if name.startswith("review") else "must be exactly",
         )
-        for name, model, previous, other_family in (
-            ("review", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.2-astra"),
-            ("review_deep", "gpt-6.2-astra", "gpt-6-astra", "gpt-6.2-sol"),
-            ("review_audit", "gpt-6.2-astra", "gpt-6-astra", "gpt-6.2-sol"),
-        )
-        for label, wrong in (
-            ("previous model regression", previous),
-            ("model routing drift", other_family),
-        )
+        for name in ("review", "review_deep", "review_audit", "quick", "work")
+        for wrong in ("gpt-6.2-sol", "gpt-6.2-astra")
     ] + [
         (
             f"{name} effort drift",
@@ -130,7 +123,7 @@ def main() -> None:
             f"{key} must be pinned to {value!r}",
         )
         for key, value, wrong in (
-            ("model", "gpt-6.2-sol", "gpt-6.2-astra"),
+            ("model", "gpt-6.3-astra", "gpt-6.2-astra"),
             ("model_reasoning_effort", "medium", "low"),
             ("plan_mode_reasoning_effort", "xhigh", "medium"),
         )
@@ -144,9 +137,9 @@ def main() -> None:
         (
             "managed baseline model: previous model regression",
             "scripts/codex-config/policy.toml",
+            'model = "gpt-6.3-astra"',
             'model = "gpt-6.2-sol"',
-            'model = "gpt-6.1-sol"',
-            "model must be pinned to 'gpt-6.2-sol'",
+            "model must be pinned to 'gpt-6.3-astra'",
         ),
         (
             "coverage-sentinel contract removal",
@@ -228,8 +221,8 @@ def main() -> None:
         (
             "quick profile extra key",
             "private_dot_codex/private_quick.config.toml",
-            'model = "gpt-6.2-sol"',
-            'model = "gpt-6.2-sol"\nsandbox_mode = "workspace-write"',
+            'model = "gpt-6.3-astra"',
+            'model = "gpt-6.3-astra"\nsandbox_mode = "workspace-write"',
             "must be exactly",
         ),
         (
