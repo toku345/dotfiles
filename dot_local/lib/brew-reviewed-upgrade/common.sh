@@ -301,7 +301,8 @@ br_realpath() (
     path="${dir%/}/$base"
     if [[ ! -L "$path" ]]; then
       [[ -f "$path" ]] || return 1
-      printf '%s\n' "$path"; return $?
+      printf '%s\n' "$path"
+      return
     fi
     link="$(readlink "$path")" || return 1
     if [[ "$link" == /* ]]; then path="$link"; else path="$dir/$link"; fi
