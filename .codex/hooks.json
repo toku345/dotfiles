@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 -B \"$(git rev-parse --show-toplevel)/.codex/hooks/co-dev-handoff.py\"",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; hook=\"$(git rev-parse --show-toplevel)/.codex/hooks/co-dev-handoff.py\"; [ -r \"$hook\" ] || { echo \"co-dev の検査を省略しました。ファイルがありません: $hook\" >&2; exit 1; }; exec python3 -B \"$hook\" --runtime codex",
             "timeout": 5
           }
         ]
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 -B \"$(git rev-parse --show-toplevel)/.codex/hooks/co-dev-handoff.py\"",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; hook=\"$(git rev-parse --show-toplevel)/.codex/hooks/co-dev-handoff.py\"; [ -r \"$hook\" ] || { echo \"co-dev の検査を省略しました。ファイルがありません: $hook\" >&2; exit 1; }; exec python3 -B \"$hook\" --runtime codex",
             "timeout": 5
           }
         ]

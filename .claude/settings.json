@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; hook=\"$CLAUDE_PROJECT_DIR/.claude/hooks/co-dev-handoff.py\"; [ -r \"$hook\" ] || { echo \"co-dev の検査を省略しました。ファイルがありません: $hook\" >&2; exit 1; }; exec python3 -B \"$hook\" --runtime claude",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; hook=\"$CLAUDE_PROJECT_DIR/.claude/hooks/co-dev-handoff.py\"; [ -r \"$hook\" ] || { echo \"co-dev の検査を省略しました。ファイルがありません: $hook\" >&2; exit 1; }; exec python3 -B \"$hook\" --runtime claude",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
