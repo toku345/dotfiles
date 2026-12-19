@@ -269,7 +269,7 @@ jobs:
         run: herdr config check
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Prepare isolated config policy dependencies
         run: |
@@ -331,7 +331,7 @@ jobs:
         if: matrix.python != 'uv-managed'
         with:
           python-version: ${{ matrix.python }}
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install chezmoi for isolated integration tests
         run: |
           mkdir -p "$RUNNER_TEMP/policy-bin"
