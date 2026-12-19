@@ -9,6 +9,11 @@ docs
 tests
 scripts
 
+# Changing run_once_ content must not replay apt or brew on existing hosts.
+{{ if ne (env "DOTFILES_INSTALL_PACKAGES") "1" }}
+.chezmoiscripts/install-minimum-packages.sh
+{{ end }}
+
 # Python bytecode caches are generated locally, not deployed.
 **/__pycache__
 

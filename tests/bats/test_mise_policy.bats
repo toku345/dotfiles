@@ -163,7 +163,6 @@ run_fish_config() {
     SHELL="$(command -v fish)" XDG_CONFIG_HOME="$config_home" XDG_DATA_HOME="$config_home/data" fish -c '
     function fish_config; end
     function starship; end
-    function direnv; end
     function shadowenv; end
     eval $argv[2]
     source $argv[1]
@@ -172,6 +171,20 @@ run_fish_config() {
     functions -q __mise_update_java_home; and echo java-hook=mise; or echo java-hook=none
     eval $argv[3]
   ' "$REPO_ROOT/private_dot_config/private_fish/config.fish" "${1:-}" "${2:-}"
+}
+
+@test "config.fish initializes Shadowenv without calling direnv" {
+  command -v fish >/dev/null || skip 'fish is not installed'
+  export HOME="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$HOME/.local/share/mise/shims"
+  run_fish_config '
+    function mise; end
+    function direnv; echo $argv >> "$HOME/direnv.log"; end
+    function shadowenv; echo $argv >> "$HOME/shadowenv.log"; end
+  '
+  [ "$status" -eq 0 ]
+  [ "$(cat "$HOME/shadowenv.log")" = "init fish" ]
+  [ ! -e "$HOME/direnv.log" ]
 }
 
 @test "fish config uses mise shims once mise is installed and ~/.tool-versions is retired" {
@@ -329,7 +342,7 @@ path_line() {
   local config_home="$BATS_TEST_TMPDIR/fish-config" script
   # SELECTED_JAVA is not exported, so java does not resolve in the child.
   script=$(cat <<'EOF'
-set -l stubs 'function fish_config; end; function starship; end; function direnv; end; function shadowenv; end; function mise; test "$argv[1]" = which; and echo $SELECTED_JAVA; end'
+set -l stubs 'function fish_config; end; function starship; end; function shadowenv; end; function mise; test "$argv[1]" = which; and echo $SELECTED_JAVA; end'
 eval $stubs
 source $argv[1]
 set -g SELECTED_JAVA $JDK_A; __mise_update_java_home
@@ -358,7 +371,6 @@ EOF
     XDG_DATA_HOME="$config_home/data" JDK_A="$jdk_a/bin/java" JDK_B="$jdk_b/bin/java" fish -c '
     function fish_config; end
     function starship; end
-    function direnv; end
     function shadowenv; end
     # Resolve only when called offline, so a hook without MISE_OFFLINE fails.
     function mise; test "$argv[1]" = which; and test "$MISE_OFFLINE" = 1; and echo $SELECTED_JAVA; end
@@ -388,7 +400,6 @@ run_bashrc() {
     "$BASH5_BIN" --noprofile --norc -c '
     eval "$2"
     declare -F starship >/dev/null || starship() { :; }
-    declare -F direnv >/dev/null || direnv() { :; }
     source "$1"
     eval "$3"
   ' -- "$REPO_ROOT/dot_bashrc" "$1" "$2"
@@ -483,7 +494,7 @@ run_bashrc() {
   # SEL is not exported, so java does not resolve in the child.
   probe=$(cat <<'EOF'
 SEL=$JDK_JAVA; _mise_update_java_home
-child='mise() { [[ -n "${SEL:-}" ]] && printf "%s\n" "$SEL"; }; starship() { :; }; direnv() { :; }; source "$1"; _mise_update_java_home'
+child='mise() { [[ -n "${SEL:-}" ]] && printf "%s\n" "$SEL"; }; starship() { :; }; source "$1"; _mise_update_java_home'
 "$BASH" --noprofile --norc -c "$child"'; printf "child=[%s][%s]\n" "${JAVA_HOME:-}" "${JDK_HOME:-}"' -- "$1"
 export JAVA_HOME=/user/jdk
 "$BASH" --noprofile --norc -c "$child"'; printf "user=[%s]\n" "${JAVA_HOME:-}"' -- "$1"
@@ -555,6 +566,21 @@ run_fish_vendor_mise() {
     XDG_DATA_HOME="$root/data" XDG_DATA_DIRS="$root/share" fish -c 'echo "activated=[$VENDOR_MISE_ACTIVATED]"'
 }
 
+@test "fish masks Homebrew's direnv hook before config.fish runs" {
+  command -v fish >/dev/null || skip 'fish is not installed'
+  local root="$BATS_TEST_TMPDIR/vendor-direnv"
+  mkdir -p "$root/share/fish/vendor_conf.d" "$root/config/fish/conf.d"
+  printf '%s\n' 'set -g VENDOR_DIRENV_ACTIVATED 1' > "$root/share/fish/vendor_conf.d/direnv.fish"
+  local -a probe=(env HOME="$root" XDG_CONFIG_HOME="$root/config" XDG_DATA_HOME="$root/data"
+    XDG_DATA_DIRS="$root/share" MISE_FISH_AUTO_ACTIVATE=0 fish -c 'echo "activated=[$VENDOR_DIRENV_ACTIVATED]"')
+  run -0 "${probe[@]}"
+  [ "$output" = "activated=[1]" ]
+
+  cp "$REPO_ROOT/private_dot_config/private_fish/conf.d/direnv.fish" "$root/config/fish/conf.d/"
+  run -0 "${probe[@]}"
+  [ "$output" = "activated=[]" ]
+}
+
 @test "fish conf.d stops Homebrew's mise auto-activation" {
   command -v fish >/dev/null || skip 'fish is not installed'
   run_fish_vendor_mise ''
@@ -580,7 +606,7 @@ run_fish_vendor_mise() {
   [ "${lines[-1]}" = "_mise_update_java_home" ]
 }
 
-@test "dot_bashrc JAVA_HOME hook survives prompt initializers replacing PROMPT_COMMAND" {
+@test "dot_bashrc registers JAVA_HOME after Starship and leaves installed direnv inactive" {
   export HOME="$BATS_TEST_TMPDIR/home"
   local jdk="$BATS_TEST_TMPDIR/jdk"
   mkdir -p "$HOME/.local/share/mise/shims" "$jdk/bin"
@@ -588,12 +614,12 @@ run_fish_vendor_mise() {
   JDK_JAVA="$jdk/bin/java" run_bashrc '
     mise() { [[ "$1" == which && "${MISE_OFFLINE:-}" == 1 ]] && printf "%s\n" "$JDK_JAVA"; }
     starship() { printf "%s\n" "PROMPT_COMMAND=starship_precmd"; }
-    direnv() { printf "%s\n" '\''PROMPT_COMMAND="_direnv_hook;$PROMPT_COMMAND"'\''; }
+    direnv() { echo "$*" >> "$HOME/direnv.log"; }
     starship_precmd() { :; }
-    _direnv_hook() { :; }
   ' 'source "$1"; eval "$PROMPT_COMMAND"; printf "prompt=%s\njava=%s\n" "$PROMPT_COMMAND" "$JAVA_HOME"'
   [ "$status" -eq 0 ]
-  [[ "$output" == *$'prompt=_direnv_hook;starship_precmd\n_mise_update_java_home'* ]]
+  [ ! -e "$HOME/direnv.log" ]
+  [[ "$output" == *$'prompt=starship_precmd\n_mise_update_java_home'* ]]
   [[ "$output" == *"java=$jdk"* ]]
 }
 

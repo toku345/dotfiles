@@ -47,10 +47,12 @@ brew install chezmoi age bash uv
 chezmoi init toku345
 cd "$(chezmoi source-path)"
 sh scripts/codex-config/setup.sh
-chezmoi apply
+DOTFILES_INSTALL_PACKAGES=1 chezmoi apply
 ```
 
-`chezmoi apply` が以下を自動で行います:
+新規端末の初期導入時だけ `DOTFILES_INSTALL_PACKAGES=1` を付けます。既存端末での通常の apply はパッケージ一括導入を除外します。変数は export しないでください。既存の Bash 設定を更新する前に [direnv からの移行](mise.md#direnv-からの移行) を確認してください。
+
+上の初期導入で実行する処理は以下の通りです。
 
 1. `key.txt.age` を 1Password のパスワードで復号 (`run_once_before_decrypt-private-key.sh`)
 2. Homebrew Bash を専用 step で導入し、apt と Linuxbrew で CLI アプリ群をインストール (`run_once_before_install-bash.sh` と `run_once_before_install-minimum-packages.sh`)
@@ -153,7 +155,7 @@ docker run --rm -it ubuntu:24.04 bash -c '
         chezmoi init toku345 --verbose
         cd ~/.local/share/chezmoi
         sh scripts/codex-config/setup.sh
-        chezmoi apply --verbose
+        DOTFILES_INSTALL_PACKAGES=1 chezmoi apply --verbose
     "
 '
 ```
@@ -190,11 +192,11 @@ Linuxbrew が trust store の書き込みを拒否して `chezmoi apply -v` が�
 Error: Refusing to write insecure trust store: trust store directory /home/toku345/.homebrew is group or world writable.
 ```
 
-対象ディレクトリの group/world write を外してから、`chezmoi apply -v` を再実行してください。
+対象ディレクトリの group/world write を外し、失敗したときと同じ条件で再実行してください。以下は新規端末で Step 4 を再試行する場合です。
 
 ```bash
 chmod go-w ~/.homebrew
-chezmoi apply -v
+DOTFILES_INSTALL_PACKAGES=1 chezmoi apply -v
 ```
 
 ### `chsh: PAM authentication failed`

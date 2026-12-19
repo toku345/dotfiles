@@ -161,15 +161,14 @@ git push backup main
    cd "$(chezmoi source-path)"
    sh scripts/codex-config/setup.sh
 
-   # 変更内容を確認
-   chezmoi diff
+   # 新規端末の一括インストールを含めて確認
+   DOTFILES_INSTALL_PACKAGES=1 chezmoi diff
 
-   # 問題がなければ適用（暗号化ファイルも自動的に復号されます）
-   chezmoi apply
-
-   # verboseモードで詳細を確認する場合
-   chezmoi apply -v
+   # 問題がなければ適用。詳細を確認する場合は -v を付ける
+   DOTFILES_INSTALL_PACKAGES=1 chezmoi apply
    ```
+
+   既存端末で設定だけを復元する場合はこの変数を付けず、[direnv からの移行](mise.md#direnv-からの移行) を確認してから対象を限定し、`--exclude=scripts` を付けます。
 
    適用後は `~/.homebrew/brew.env` によりBottle attestationが有効になるので、Homebrew を操作する前に手順 4 で gh を認証します。日常の更新は [Homebrew 更新手順](homebrew-update.md) に従います。
 
@@ -228,7 +227,7 @@ brew install chezmoi age bash uv
 chezmoi init toku345
 cd "$(chezmoi source-path)"
 sh scripts/codex-config/setup.sh
-chezmoi apply
+DOTFILES_INSTALL_PACKAGES=1 chezmoi apply
 ```
 
 macOS 専用設定は [`.chezmoiignore`](../.chezmoiignore) の OS 分岐により Linux では自動的にスキップされます（除外対象の正確な一覧は同ファイルを参照）。
@@ -408,13 +407,13 @@ mv .local/share/chezmoi.backup .local/share/chezmoi
 - [ ] `cd "$(chezmoi source-path)" && age -d -o ~/key.txt key.txt.age` で秘密鍵を復元
 - [ ] `chmod 600 ~/key.txt` で権限設定
 - [ ] `cd "$(chezmoi source-path)" && sh scripts/codex-config/setup.sh` で Codex 設定用の Python と依存を準備
-- [ ] `chezmoi diff` で変更を確認
-- [ ] `chezmoi apply` でdotfilesを適用
+- [ ] 新規端末では `DOTFILES_INSTALL_PACKAGES=1 chezmoi diff` で変更を確認
+- [ ] `DOTFILES_INSTALL_PACKAGES=1 chezmoi apply` で初期パッケージと dotfiles を導入
 - [ ] 手順 4 で gh と SSH を認証（秘密鍵をディスクに作らない）
 
 #### 検証
 - [ ] シェル設定が正しく読み込まれることを確認
-- [ ] 各種ツール（asdf、direnvなど）の動作確認
+- [ ] [mise の導入](mise.md#新しいマシン)後、shims と `JAVA_HOME`、Starship の動作を確認
 - [ ] Nerd Fontがインストールされていることを確認
 
 ### リカバリーチェックリスト

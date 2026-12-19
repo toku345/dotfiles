@@ -715,7 +715,7 @@ printf 'protocol=https\nhost=github.com\n\n' | /opt/homebrew/bin/gh auth git-cre
    - Clone via HTTPS (`chezmoi init toku345`)
    - Decrypt `key.txt.age` to `~/key.txt`
    - Set permissions: `chmod 600 ~/key.txt`
-   - Prepare and apply per [backup-restore.md](./backup-restore.md) step 3 (`setup.sh`, then `chezmoi diff` / `chezmoi apply`)
+   - Prepare and apply per [backup-restore.md](./backup-restore.md) step 3 (`setup.sh`, then set `DOTFILES_INSTALL_PACKAGES=1` for the initial diff and apply)
    - After apply, set up gh ([GitHub CLI Token](#github-cli-token)) and SSH auth: macOS per [backup-restore.md](./backup-restore.md) step 4 (no private keys on disk), headless Linux per [headless-linux-auth-setup.md](./headless-linux-auth-setup.md)
    - See [backup-restore.md](./backup-restore.md) for full setup
 
