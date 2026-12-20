@@ -37,7 +37,7 @@
 
 - 検査を弱めたり省いたりしない (ADR 0026)。
 - 対話で使う今の 1 コマンドの流れは残す。plan と apply は、同じ検査の関数を使う。
-- `HOMEBREW_NO_AUTO_UPDATE=1` (`dot_homebrew/brew.env`) により、`brew upgrade` は metadata を自分では更新しない。
+- `HOMEBREW_NO_AUTO_UPDATE=1` (`~/.homebrew/brew.env`) により、`brew upgrade` は metadata を自分では更新しない。
 
 ### helper が防ぐ範囲
 

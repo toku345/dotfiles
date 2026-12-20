@@ -94,10 +94,11 @@ jobs:
         run: |
           echo "=== Chezmoi Configuration Check ==="
 
-          brew_env_target="$(chezmoi --source . target-path dot_homebrew/brew.env)"
+          brew_env_source="private_dot_homebrew/private_brew.env"
+          brew_env_target="$(chezmoi --source . target-path "$brew_env_source")"
           expected_brew_env_target="$HOME/.homebrew/brew.env"
           if [ "$brew_env_target" != "$expected_brew_env_target" ]; then
-            echo "ERROR: dot_homebrew/brew.env maps to '$brew_env_target', expected '$expected_brew_env_target'" >&2
+            echo "ERROR: $brew_env_source maps to '$brew_env_target', expected '$expected_brew_env_target'" >&2
             exit 1
           fi
 
@@ -395,6 +396,7 @@ jobs:
             tests/bats/test_hw.bats \
             tests/bats/test_secret_scanning_baseline.bats \
             tests/bats/test_reviewed_upgrade_common.bats \
+            tests/bats/test_homebrew_permissions.bats \
             tests/bats/test_brew_reviewed_cask_upgrade.bats \
             tests/bats/test_brew_reviewed_upgrade.bats \
             tests/bats/test_ghostty_theme.bats \

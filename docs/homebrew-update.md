@@ -27,6 +27,21 @@ gh auth status
 
 `brew developer state` はdisabledか、少なくとも`HOMEBREW_UPDATE_TO_TAG`によりstable tagへ更新すると表示される必要があります。Bottle attestationには有効なGitHub CLI認証が必要です。
 
+### 設定ディレクトリの権限
+
+Homebrew は、信頼情報の保存先にグループや他のユーザーが書き込めると更新を拒否します。Linux と macOS では、端末の umask による再発を防ぐため、chezmoi の `private_` で `~/.homebrew` を `700`、`brew.env` を `600` に保ちます。`trust.json` とロックファイルは Homebrew が管理します。
+
+既存端末で移行するときは、まず設定先を確認します。`XDG_CONFIG_HOME` または `HOMEBREW_XDG_CONFIG_HOME` が指定されている場合は、その配下の `homebrew` が優先されます。設定先が異なる場合や、対象が自分の所有でない場合、シンボリックリンクの場合は、以下の手順を中止してください。
+
+`brew.env` だけを指定すると親の権限が変わらないため、更新済みの管理元からディレクトリを指定します。
+
+```sh
+chezmoi diff --exclude=scripts ~/.homebrew
+chezmoi apply --dry-run --verbose --exclude=scripts ~/.homebrew
+```
+
+権限だけの変更であることを確認し、`chezmoi apply --exclude=scripts ~/.homebrew` を実行します。以前に `chmod` で直した端末では上書き確認が出ることがあります。対象を確認して、その項目だけ `overwrite` を選びます。最後に `ls -ld ~/.homebrew ~/.homebrew/brew.env` で権限を確認し、上の `diff` で差分が残っていないことを確認します。
+
 ## 通常更新
 
 ### 候補を集めて選ぶ
