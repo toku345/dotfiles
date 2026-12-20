@@ -22,7 +22,7 @@ setup() {
   NO_FILE="$BATS_TEST_TMPDIR/no"
 
   mkdir -p "$TEST_HOME/.homebrew" "$TEST_BIN"
-  cp "$REPO_ROOT/dot_homebrew/brew.env" "$TEST_HOME/.homebrew/brew.env"
+  cp "$REPO_ROOT/private_dot_homebrew/private_brew.env" "$TEST_HOME/.homebrew/brew.env"
   printf 'yes\n' >"$YES_FILE"
   printf 'no\n' >"$NO_FILE"
   : >"$BREW_STUB_LOG"

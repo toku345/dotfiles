@@ -186,13 +186,9 @@ bats tests/bats/install-minimum-packages.bats
 
 ### `Error: Refusing to write insecure trust store`
 
-Linuxbrew が trust store の書き込みを拒否して `chezmoi apply -v` が停止する場合、エラーに表示された trust store directory が group/world writable になっている可能性があります。
+既存端末では [設定ディレクトリの権限](homebrew-update.md#設定ディレクトリの権限) の手順で移行します。
 
-```text
-Error: Refusing to write insecure trust store: trust store directory /home/toku345/.homebrew is group or world writable.
-```
-
-対象ディレクトリの group/world write を外し、失敗したときと同じ条件で再実行してください。以下は新規端末で Step 4 を再試行する場合です。
+新規端末の Step 4 では、chezmoi が設定を配置する前にインストールスクリプトが Homebrew を実行します。`trust store directory` のエラーで `~/.homebrew` が `group or world writable` と表示された場合に限り、自分が所有する通常のディレクトリであることを確認し、書き込み権限を絞って再試行してください。
 
 ```bash
 chmod go-w ~/.homebrew

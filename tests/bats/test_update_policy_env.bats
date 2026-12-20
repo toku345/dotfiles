@@ -5,6 +5,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
+  BREW_ENV_SOURCE="$REPO_ROOT/private_dot_homebrew/private_brew.env"
   export REPO_ROOT
 }
 
@@ -128,7 +129,7 @@ join_shell_continuations() {
 }
 
 @test "managed brew.env declares the canonical Homebrew policy" {
-  brew_env="$REPO_ROOT/dot_homebrew/brew.env"
+  brew_env="$BREW_ENV_SOURCE"
 
   for line in \
     "HOMEBREW_NO_AUTO_UPDATE=1" \
@@ -159,7 +160,7 @@ join_shell_continuations() {
 
   policy_home="$BATS_TEST_TMPDIR/home"
   mkdir -p "$policy_home/.homebrew"
-  cp "$REPO_ROOT/dot_homebrew/brew.env" "$policy_home/.homebrew/brew.env"
+  cp "$BREW_ENV_SOURCE" "$policy_home/.homebrew/brew.env"
 
   run env -i \
     HOME="$policy_home" \
@@ -185,7 +186,7 @@ join_shell_continuations() {
 
   policy_home="$BATS_TEST_TMPDIR/home"
   mkdir -p "$policy_home/.homebrew"
-  cp "$REPO_ROOT/dot_homebrew/brew.env" "$policy_home/.homebrew/brew.env"
+  cp "$BREW_ENV_SOURCE" "$policy_home/.homebrew/brew.env"
 
   run env -i \
     HOME="$policy_home" \
