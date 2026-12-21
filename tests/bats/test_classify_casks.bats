@@ -374,9 +374,40 @@ run_classify() {
   grep -F $'ripgrep-app\t2.0.0\t2.0.0\t最新\t' <<<"$output"
 }
 
+@test "info version mismatch missing from outdated is 要確認" {
+  write_list kitty
+  write_info "$(cask_json kitty 0.40.0 0.51.1 | jq -c '.outdated = true')"
+  printf '%s\n' '{"formulae":[],"casks":[]}' >"$STUB_DIR/outdated.stdout"
+  run_classify
+  [ "$status" -eq 0 ]
+  grep -F $'kitty\t0.40.0\t0.51.1\t要確認\t' <<<"$output"
+  grep -F 'brew outdated に出ないが導入版と候補版が異なる' <<<"$output"
+  ! grep -F $'\t最新\t' <<<"$output"
+}
+
+@test "outdated row without versions is 要確認" {
+  write_list app
+  write_info "$(cask_json app 1.0.0 2.0.0)"
+  write_outdated '{"name":"app"}'
+  run_classify
+  [ "$status" -eq 0 ]
+  grep -F '要確認' <<<"$output"
+  ! grep -F '手動確認候補' <<<"$output"
+}
+
 @test "7z url with empty depends_on is individual review" {
   write_list font-sarasa-gothic
   write_info "$(cask_json font-sarasa-gothic 1.0.0 1.0.1 homebrew/cask "$sha256_ok" null '[{"font":["Sarasa.ttc"]}]' '{}' 'https://example.invalid/Sarasa.7z')"
+  write_outdated "$(outdated_json font-sarasa-gothic 1.0.0 1.0.1)"
+  run_classify
+  [ "$status" -eq 0 ]
+  grep -F '個別確認' <<<"$output"
+  grep -F '展開用の依存が不明' <<<"$output"
+}
+
+@test "7z url with query string is individual review" {
+  write_list font-sarasa-gothic
+  write_info "$(cask_json font-sarasa-gothic 1.0.0 1.0.1 homebrew/cask "$sha256_ok" null '[{"font":["Sarasa.ttc"]}]' '{}' 'https://example.invalid/Sarasa.7z?dl=1')"
   write_outdated "$(outdated_json font-sarasa-gothic 1.0.0 1.0.1)"
   run_classify
   [ "$status" -eq 0 ]

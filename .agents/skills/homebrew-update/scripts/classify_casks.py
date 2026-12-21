@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
 from typing import Any
 
 
@@ -237,9 +238,11 @@ def review_reasons(info: dict[str, Any]) -> list[str]:
             reasons.append("Cask 依存がある")
 
     url = info.get("url")
-    url_text = url.strip().lower() if isinstance(url, str) else ""
+    url_path = ""
+    if isinstance(url, str) and url.strip():
+        url_path = urllib.parse.urlsplit(url.strip()).path.lower()
     kind = container_type(info.get("container"))
-    if kind in UNCLEAR_CONTAINER_TYPES or url_text.endswith(UNCLEAR_URL_SUFFIXES):
+    if kind in UNCLEAR_CONTAINER_TYPES or url_path.endswith(UNCLEAR_URL_SUFFIXES):
         reasons.append("展開用の依存が不明")
 
     return reasons
@@ -270,27 +273,34 @@ def mismatch_reasons(
         if installed in (None, ""):
             reasons.append("導入版が JSON にない")
 
-    if outdated is not None and info is not None:
-        info_installed = text_or_dash(info.get("installed"))
-        outdated_installed = text_or_dash(outdated.get("installed_versions"))
-        if (
-            info_installed != "-"
-            and outdated_installed != "-"
-            and info_installed != outdated_installed
-        ):
-            reasons.append(
-                f"導入版が一致しない (info={info_installed}, outdated={outdated_installed})"
-            )
-        info_candidate = text_or_dash(info.get("version"))
-        outdated_candidate = text_or_dash(outdated.get("current_version"))
-        if (
-            info_candidate != "-"
-            and outdated_candidate != "-"
-            and info_candidate != outdated_candidate
-        ):
-            reasons.append(
-                f"候補版が一致しない (info={info_candidate}, outdated={outdated_candidate})"
-            )
+    if outdated is not None:
+        outdated_installed_raw = outdated.get("installed_versions")
+        outdated_candidate_raw = outdated.get("current_version")
+        outdated_installed = text_or_dash(outdated_installed_raw)
+        outdated_candidate = text_or_dash(outdated_candidate_raw)
+        if not isinstance(outdated_installed_raw, list) or outdated_installed == "-":
+            reasons.append("outdated の導入版がない")
+        if not isinstance(outdated_candidate_raw, str) or outdated_candidate == "-":
+            reasons.append("outdated の候補版がない")
+        if info is not None:
+            info_installed = text_or_dash(info.get("installed"))
+            if (
+                info_installed != "-"
+                and outdated_installed != "-"
+                and info_installed != outdated_installed
+            ):
+                reasons.append(
+                    f"導入版が一致しない (info={info_installed}, outdated={outdated_installed})"
+                )
+            info_candidate = text_or_dash(info.get("version"))
+            if (
+                info_candidate != "-"
+                and outdated_candidate != "-"
+                and info_candidate != outdated_candidate
+            ):
+                reasons.append(
+                    f"候補版が一致しない (info={info_candidate}, outdated={outdated_candidate})"
+                )
     return reasons
 
 
@@ -332,6 +342,15 @@ def classify_one(
             candidate,
             "手動確認候補",
             "公式の固定バージョンと SHA-256。旧版のアンインストール、展開用依存、配布元は手動確認",
+        )
+    info_installed = text_or_dash(info.get("installed"))
+    info_candidate = text_or_dash(info.get("version"))
+    if info.get("outdated") is True or info_installed != info_candidate:
+        return (
+            installed,
+            candidate,
+            "要確認",
+            "brew outdated に出ないが導入版と候補版が異なる",
         )
     return installed, candidate, "最新", "通常の brew outdated に出ない"
 
