@@ -8,8 +8,18 @@ setup() {
   SCRIPT="$REPO_ROOT/.agents/skills/homebrew-update/scripts/classify_casks.py"
   TEST_BIN="$BATS_TEST_TMPDIR/bin"
   STUB_DIR="$BATS_TEST_TMPDIR/stub"
+  JQ_BIN="$(type -P jq)" || {
+    printf 'Required test dependency missing: jq\n' >&2
+    return 1
+  }
+  PYTHON3_BIN="$(type -P python3)" || {
+    printf 'Required test dependency missing: python3\n' >&2
+    return 1
+  }
   mkdir -p "$TEST_BIN" "$STUB_DIR"
-  export REPO_ROOT SCRIPT TEST_BIN STUB_DIR
+  ln -s "$JQ_BIN" "$TEST_BIN/jq"
+  ln -s "$PYTHON3_BIN" "$TEST_BIN/python3"
+  export REPO_ROOT SCRIPT TEST_BIN STUB_DIR JQ_BIN PYTHON3_BIN
   export PATH="$TEST_BIN:/usr/bin:/bin"
 
   cat >"$TEST_BIN/brew" <<'EOF'
