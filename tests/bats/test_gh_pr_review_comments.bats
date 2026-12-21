@@ -152,6 +152,18 @@ require_jq() {
   [ ! -e "$GH_STUB_LOG" ]
 }
 
+@test "help starts no external program" {
+  local empty_bin="$BATS_TEST_TMPDIR/empty-bin"
+  mkdir -p "$empty_bin"
+
+  # With an empty PATH any external command fails, so usage must be builtin-only.
+  run --separate-stderr /usr/bin/env PATH="$empty_bin" "$BASH5_BIN" "$WRAPPER_SOURCE" --help
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: gh-pr-review-comments OWNER/REPO PR_NUMBER"* ]]
+  [ -z "$stderr" ]
+}
+
 @test "gh exit status is preserved" {
   GH_STUB_EXIT=4 run -4 --separate-stderr gh-pr-review-comments o/r 12
 

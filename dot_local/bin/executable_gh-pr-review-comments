@@ -15,16 +15,16 @@ readonly GH_HOSTNAME="github.com"
 readonly JQ_FILTER='.[] | {id, in_reply_to_id, pull_request_review_id, user: .user.login, path, line, original_line, created_at, html_url, diff_hunk, body} | tojson'
 
 usage() {
-  cat <<'EOF'
-Usage: gh-pr-review-comments OWNER/REPO PR_NUMBER
-
-Print the inline review comments of a pull request on github.com, one JSON
-object per line: id, in_reply_to_id, pull_request_review_id, user, path, line,
-original_line, created_at, html_url, diff_hunk, body.
-
-The request is a fixed, read-only GET. No other option is accepted. Check the
-exit status: a failed later page can leave partial output.
-EOF
+  # printf is a builtin: printing help must not start a PATH-resolved program.
+  printf '%s\n' \
+    'Usage: gh-pr-review-comments OWNER/REPO PR_NUMBER' \
+    '' \
+    'Print the inline review comments of a pull request on github.com, one JSON' \
+    'object per line: id, in_reply_to_id, pull_request_review_id, user, path, line,' \
+    'original_line, created_at, html_url, diff_hunk, body.' \
+    '' \
+    'The request is a fixed, read-only GET. No other option is accepted. Check the' \
+    'exit status: a failed later page can leave partial output.'
 }
 
 error() {
