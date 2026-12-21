@@ -45,6 +45,9 @@ resolve_executable() {
 
 validate_args() {
   local repo pr_number
+  # Bracket ranges follow LC_COLLATE; pin the C locale so they stay ASCII-only.
+  # `local` restores the caller's value on return, so gh's locale is unchanged.
+  local LC_ALL=C
 
   if (( $# != 2 )); then
     error "expected exactly 2 arguments: OWNER/REPO PR_NUMBER"

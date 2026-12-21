@@ -37,6 +37,7 @@ EOF
     index=$((index + 1))
   done
 } > "$GH_STUB_LOG"
+printf '%s\n' "${LC_ALL-unset}" > "$GH_STUB_LOG.locale"
 exit "${GH_STUB_EXIT:-0}"
 EOF
   chmod +x "$TEST_BIN/gh-pr-review-comments" "$TEST_BIN/gh"
@@ -114,6 +115,7 @@ require_jq() {
   assert_rejected o/r -X
   assert_rejected o/r ''
   assert_rejected o/r $'1\n2'
+  assert_rejected o/r '１２'
 }
 
 @test "rejects options without calling gh" {
@@ -137,6 +139,15 @@ require_jq() {
   assert_rejected 'o /r' 12
   assert_rejected '' 12
   assert_rejected $'o/r\nx/y' 12
+  assert_rejected 'é/r' 12
+  assert_rejected 'o/ré' 12
+}
+
+@test "validation does not change the locale gh inherits" {
+  LC_ALL=en_US.UTF-8 run --separate-stderr gh-pr-review-comments o/r 12
+
+  [ "$status" -eq 0 ]
+  [ "$(cat "$GH_STUB_LOG.locale")" = "en_US.UTF-8" ]
 }
 
 @test "help prints usage without calling gh" {
