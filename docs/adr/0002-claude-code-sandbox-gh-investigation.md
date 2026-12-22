@@ -139,6 +139,36 @@ Keep in user-global `permissions.allow` only the read-only `gh` entries, which n
 - Unverified: whether a removed command that writes or uses the network (such as `git fetch`) still runs without a prompt inside the sandbox in auto mode, and whether a narrow rule such as `Bash(npm test)` stays active in auto mode.
 - Re-adding an entry restores the bypass. Handle frequent prompts some other way.
 
+## Follow-up 2026-12-16: read-only wrapper for inline review comments
+
+### Context
+
+Inline pull request review comments (comments attached to a line) are not available from `gh pr view`: its `comments` field holds conversation comments and `reviews` holds review bodies. The upstream requests ([cli/cli#359](https://github.com/cli/cli/issues/359), [cli/cli#11477](https://github.com/cli/cli/issues/11477)) are open and not on the roadmap. Reading them needs `gh api`, and `Bash(gh api:*)` is a required `permissions.ask` entry, so every read prompts. Removing that ask entry would also stop prompting for `gh api -X POST` and similar writes, and would let `gh api` bypass the asks on `gh pr comment`, `gh pr merge` and the other listed writes.
+
+### Decision
+
+Keep `Bash(gh api:*)` in `permissions.ask`. Add one allow entry, `Bash(gh-pr-review-comments:*)`, for a wrapper this repository owns (`dot_local/bin/executable_gh-pr-review-comments`).
+
+The wrapper is allow-listed rather than left to the auto-mode classifier so that the read resolves the same way in every permission mode and does not depend on a per-call judgment. The cost is the one recorded on 2026-11-18: an allow match reaches neither the classifier nor managed `hard_deny`, and runs unprompted on the unsandboxed retry. The wrapper therefore has to be safe on its own. A wrapper may be allow-listed only if all of these hold:
+
+- It performs one fixed read. The host (`--hostname github.com`), the HTTP method (`--method GET`), the endpoint shape and the `--jq` filter are constants in the script.
+- Its only inputs are values it validates itself: `OWNER/REPO` and a pull request number, each matched against a strict pattern under the C locale, so the bracket ranges stay ASCII-only whatever locale the caller has. It accepts no options and forwards no caller argument to `gh`. The one exception is a sole `-h` / `--help`, which prints usage with shell builtins and never reaches `gh`. The repository is a required argument, so `gh`'s `{owner}` / `{repo}` placeholders, which resolve from `GH_REPO` or the git remotes without that validation, are not used.
+- The script body starts no program other than `gh`: usage, errors and validation use shell builtins only. It sets `GH_PAGER=cat` and unsets `GH_FORCE_TTY`, so `gh` does not start a pager.
+- Formatting happens inside the wrapper. A caller that pipes the output into another command makes a compound call, which does not match the allow entry.
+- Bats tests pin the exact arguments passed to `gh`, the rejected inputs, and the filter (`tests/bats/test_gh_pr_review_comments.bats`).
+
+A wrapper that forwards arguments to `gh api` must not be allow-listed: it would be `gh api` without the ask.
+
+### Trust boundaries and accepted trade-offs
+
+- `--paginate` follows the `Link` header of each response. Only the first URL is built by the wrapper; later pages trust responses from github.com.
+- The allow entry matches a command name. The `PATH` lookup, the `gh` binary, its configuration and token (`GH_CONFIG_DIR`, `GH_TOKEN`), and proxy variables are trusted, as they already are for the allow-listed `gh` reads.
+- The interpreter's startup is trusted as well: the `bash` that the shebang resolves from `PATH`, a file named by `BASH_ENV`, and exported functions all take effect before or inside the script body, so the caller's environment can run other code. A call that puts a variable assignment in front of the command (`BASH_ENV=… gh-pr-review-comments …`) does not match the allow entry and prompts; an environment that already carries such a variable is not defended against.
+- The wrapper reads review comments of any github.com repository the token can read, without a prompt. This is the same exposure as the allow-listed `gh pr view`.
+- GitHub Enterprise Server hosts are out of scope because the host is fixed.
+- Thread state (resolved, outdated) is only available from GraphQL and is not returned. Reading it still goes through `gh api graphql` and its prompt.
+- The verifier checks `permissions.allow` against a forbidden list, not an exact list, so it does not stop a later, looser wrapper from being added. The conditions above are enforced by review.
+
 ## TODO
 
 - [ ] After Claude Code [#26466](https://github.com/anthropics/claude-code/issues/26466) is resolved, re-test `enableWeakerNetworkIsolation`

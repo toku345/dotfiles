@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# gh-pr-review-comments: print the inline review comments of one pull request.
+#
+# This command is allow-listed in Claude Code's user-global permissions, so a
+# call runs without a prompt and without auto-mode classifier review. It must
+# stay a fixed read: the host, the HTTP method, the endpoint shape and the jq
+# filter are constants, and the only inputs are a validated repository and a
+# validated pull request number. Do not forward caller arguments to gh.
+set -euo pipefail
+
+readonly PROGRAM_NAME="gh-pr-review-comments"
+readonly GH_HOSTNAME="github.com"
+# `tojson` keeps one comment per line even when gh would pretty-print for a TTY.
+readonly JQ_FILTER='.[] | {id, in_reply_to_id, pull_request_review_id, user: .user.login, path, line, original_line, created_at, html_url, diff_hunk, body} | tojson'
+
+usage() {
+  # printf is a builtin: printing help must not start a PATH-resolved program.
+  printf '%s\n' \
+    'Usage: gh-pr-review-comments OWNER/REPO PR_NUMBER' \
+    '' \
+    'Print the inline review comments of a pull request on github.com, one JSON' \
+    'object per line: id, in_reply_to_id, pull_request_review_id, user, path, line,' \
+    'original_line, created_at, html_url, diff_hunk, body.' \
+    '' \
+    'The request is a fixed, read-only GET. No other option is accepted. Check the' \
+    'exit status: a failed later page can leave partial output.'
+}
+
+error() {
+  printf '%s: %s\n' "$PROGRAM_NAME" "$1" >&2
+}
+
+resolve_executable() {
+  local name="$1"
+  local resolved
+
+  if ! resolved="$(type -P "$name")" || [[ -z "$resolved" ]]; then
+    error "required command not found on PATH: $name"
+    return 127
+  fi
+
+  printf '%s\n' "$resolved"
+}
+
+validate_args() {
+  local repo pr_number
+  # Bracket ranges follow LC_COLLATE; pin the C locale so they stay ASCII-only.
+  # `local` restores the caller's value on return, so gh's locale is unchanged.
+  local LC_ALL=C
+
+  if (( $# != 2 )); then
+    error "expected exactly 2 arguments: OWNER/REPO PR_NUMBER"
+    return 2
+  fi
+
+  repo="$1"
+  pr_number="$2"
+
+  if [[ ! "$repo" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]]; then
+    error "invalid repository (expected OWNER/REPO): $repo"
+    return 2
+  fi
+  case "${repo#*/}" in
+    . | ..)
+      error "invalid repository name: $repo"
+      return 2
+      ;;
+  esac
+
+  if [[ ! "$pr_number" =~ ^[1-9][0-9]*$ ]]; then
+    error "invalid pull request number: $pr_number"
+    return 2
+  fi
+}
+
+main() {
+  local gh_bin
+
+  if (( $# == 1 )); then
+    case "$1" in
+      -h | --help)
+        usage
+        return 0
+        ;;
+    esac
+  fi
+
+  validate_args "$@" || return $?
+
+  gh_bin="$(resolve_executable gh)" || return $?
+
+  # A pager is an arbitrary external program; keep gh from starting one.
+  export GH_PAGER=cat
+  unset GH_FORCE_TTY
+
+  exec "$gh_bin" api \
+    --hostname "$GH_HOSTNAME" \
+    --method GET \
+    --paginate \
+    --jq "$JQ_FILTER" \
+    "repos/$1/pulls/$2/comments?per_page=100"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

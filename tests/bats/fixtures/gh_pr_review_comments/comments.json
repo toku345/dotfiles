@@ -1,0 +1,50 @@
+[
+  {
+    "id": 101,
+    "node_id": "PRRC_fixture101",
+    "pull_request_review_id": 9001,
+    "in_reply_to_id": null,
+    "user": { "login": "alice", "id": 1 },
+    "path": "src/app.rb",
+    "line": 12,
+    "original_line": 12,
+    "side": "RIGHT",
+    "commit_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "created_at": "2026-12-01T00:00:00Z",
+    "html_url": "https://github.com/o/r/pull/12#discussion_r101",
+    "diff_hunk": "@@ -10,3 +10,4 @@\n context\n+added line",
+    "body": "First line.\n\nSecond paragraph with \"quotes\" and a tab\there."
+  },
+  {
+    "id": 102,
+    "node_id": "PRRC_fixture102",
+    "pull_request_review_id": 9002,
+    "in_reply_to_id": 101,
+    "user": { "login": "bob", "id": 2 },
+    "path": "src/app.rb",
+    "line": 12,
+    "original_line": 12,
+    "side": "RIGHT",
+    "commit_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "created_at": "2026-12-01T01:00:00Z",
+    "html_url": "https://github.com/o/r/pull/12#discussion_r102",
+    "diff_hunk": "@@ -10,3 +10,4 @@\n context\n+added line",
+    "body": "A reply."
+  },
+  {
+    "id": 103,
+    "node_id": "PRRC_fixture103",
+    "pull_request_review_id": 9003,
+    "in_reply_to_id": null,
+    "user": { "login": "carol", "id": 3 },
+    "path": "docs/guide.md",
+    "line": null,
+    "original_line": 40,
+    "side": "RIGHT",
+    "commit_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "created_at": "2026-12-02T00:00:00Z",
+    "html_url": "https://github.com/o/r/pull/12#discussion_r103",
+    "diff_hunk": "@@ -38,3 +38,3 @@\n old context",
+    "body": "Outdated comment: line is null."
+  }
+]

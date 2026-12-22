@@ -16,6 +16,7 @@
       "Bash(gh pr status:*)",
       "Bash(gh repo view:*)",
       "Bash(gh run list:*)",
+      "Bash(gh-pr-review-comments:*)",
       "Bash(npm list:*)",
       "WebFetch(domain:api.anthropic.com)",
       "WebFetch(domain:api.github.com)",
