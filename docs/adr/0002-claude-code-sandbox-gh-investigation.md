@@ -153,7 +153,7 @@ The wrapper is allow-listed rather than left to the auto-mode classifier so that
 
 - It performs one fixed read. The host (`--hostname github.com`), the HTTP method (`--method GET`), the endpoint shape and the `--jq` filter are constants in the script.
 - Its only inputs are values it validates itself: `OWNER/REPO` and a pull request number, each matched against a strict pattern under the C locale, so the bracket ranges stay ASCII-only whatever locale the caller has. It accepts no options and forwards no caller argument to `gh`. The one exception is a sole `-h` / `--help`, which prints usage with shell builtins and never reaches `gh`. The repository is a required argument, so `gh`'s `{owner}` / `{repo}` placeholders, which resolve from `GH_REPO` or the git remotes without that validation, are not used.
-- It starts no program other than `gh`. It sets `GH_PAGER=cat` and unsets `GH_FORCE_TTY`, so `gh` does not start a pager.
+- The script body starts no program other than `gh`: usage, errors and validation use shell builtins only. It sets `GH_PAGER=cat` and unsets `GH_FORCE_TTY`, so `gh` does not start a pager.
 - Formatting happens inside the wrapper. A caller that pipes the output into another command makes a compound call, which does not match the allow entry.
 - Bats tests pin the exact arguments passed to `gh`, the rejected inputs, and the filter (`tests/bats/test_gh_pr_review_comments.bats`).
 
@@ -163,6 +163,7 @@ A wrapper that forwards arguments to `gh api` must not be allow-listed: it would
 
 - `--paginate` follows the `Link` header of each response. Only the first URL is built by the wrapper; later pages trust responses from github.com.
 - The allow entry matches a command name. The `PATH` lookup, the `gh` binary, its configuration and token (`GH_CONFIG_DIR`, `GH_TOKEN`), and proxy variables are trusted, as they already are for the allow-listed `gh` reads.
+- The interpreter's startup is trusted as well: the `bash` that the shebang resolves from `PATH`, a file named by `BASH_ENV`, and exported functions all take effect before or inside the script body, so the caller's environment can run other code. A call that puts a variable assignment in front of the command (`BASH_ENV=… gh-pr-review-comments …`) does not match the allow entry and prompts; an environment that already carries such a variable is not defended against.
 - The wrapper reads review comments of any github.com repository the token can read, without a prompt. This is the same exposure as the allow-listed `gh pr view`.
 - GitHub Enterprise Server hosts are out of scope because the host is fixed.
 - Thread state (resolved, outdated) is only available from GraphQL and is not returned. Reading it still goes through `gh api graphql` and its prompt.
