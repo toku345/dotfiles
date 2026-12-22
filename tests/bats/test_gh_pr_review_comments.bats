@@ -143,6 +143,18 @@ require_jq() {
   assert_rejected 'o/ré' 12
 }
 
+@test "rejects a non-ASCII byte under a single-byte locale" {
+  # In this locale a bracket range such as [A-Za-z] matches byte 0xE9 unless the
+  # script pins the C locale. Locales differ per host, so skip where it is absent.
+  local single_byte_locale="sk_SK.ISO8859-2"
+  locale -a | grep -qx "$single_byte_locale" || skip "locale $single_byte_locale is not installed"
+
+  LC_ALL="$single_byte_locale" run -2 --separate-stderr gh-pr-review-comments $'\351/r' 12
+
+  [ "$status" -eq 2 ]
+  [ ! -e "$GH_STUB_LOG" ]
+}
+
 @test "validation does not change the locale gh inherits" {
   LC_ALL=en_US.UTF-8 run --separate-stderr gh-pr-review-comments o/r 12
 
