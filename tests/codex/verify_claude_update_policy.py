@@ -130,6 +130,24 @@ FORBIDDEN_ALLOW_ENTRIES = (
     "Bash(git blame *)",
 )
 
+# The only commands that may start outside the OS sandbox: reads that are also in
+# permissions.allow, so their unsandboxed retry already ran unprompted. Never add
+# a pattern that covers `gh api`, a write or an extension. See ADR 0002
+# "Follow-up 2026-12-22".
+APPROVED_SANDBOX_EXCLUSIONS = (
+    "gh issue list *",
+    "gh issue view *",
+    "gh pr diff *",
+    "gh pr list *",
+    "gh pr view *",
+    "gh pr checks *",
+    "gh pr status *",
+    "gh repo view *",
+    "gh run list *",
+    "gh search *",
+    "gh-pr-review-comments *",
+)
+
 # Structural invariants for path rules in permissions.deny (Issue #303).
 #
 # Anchoring: Claude Code resolves "//path" from the filesystem root, "~/path"
@@ -452,15 +470,13 @@ def validate_permission_gates(data: object) -> list[str]:
     if permissions.get("defaultMode") == "bypassPermissions":
         failures.append('permissions.defaultMode must not be "bypassPermissions"')
 
-    # No permanent sandbox exclusions are approved in the integrated policy.
-    # Bare names do not cover arguments (verified upstream on 2.1.310), while
-    # wildcard exclusions remove filesystem/network containment. Pin [] rather
-    # than suggest that adding a wildcard makes an exclusion safe (ADR 0002).
+    # An exclusion removes filesystem/network containment, so pin the exact list:
+    # adding or dropping an entry must also change this file and its negative test.
     sandbox = data.get("sandbox")
     if not isinstance(sandbox, dict):
         failures.append("sandbox must be an object")
-    elif sandbox.get("excludedCommands") != []:
-        failures.append("sandbox.excludedCommands must be an empty array")
+    elif sandbox.get("excludedCommands") != list(APPROVED_SANDBOX_EXCLUSIONS):
+        failures.append("sandbox.excludedCommands must equal APPROVED_SANDBOX_EXCLUSIONS")
 
     return failures
 

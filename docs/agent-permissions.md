@@ -29,7 +29,7 @@ Codex の `prompt` は自動 reviewer に回り得る。Claude の content-scope
 
 Claude の `npm run` / `yarn run` / `cargo run` の広い `allow` は削除する。sandbox 内の通常実行は引き続き可能で、sandbox 外の実行は既存の許可や他の判定条件に該当しなければ分類器へ回す。任意コード実行を禁止したわけではない。無効化済み plugin の `Skill(commit-commands:commit-push-pr)` allow も削除する。独自の classifier policy や新しい承認 hook は導入しない。
 
-Claude の `permissions.allow` には、sandbox 外の retry を必要とする読み取り系 `gh`、読み取り専用ラッパー `gh-pr-review-comments`、既存の低リスクな項目だけを置く。ラッパー (`dot_local/bin/executable_gh-pr-review-comments`) は host (github.com)・HTTP method (GET)・endpoint の形・jq フィルタ・pager を固定し、検証した `<owner>/<repo>` と PR 番号以外の引数を受け付けない。例外は単独の `-h` / `--help` で、shell の builtin だけで usage を出し、`gh` を呼ばない。allow に一致すると分類器を通らないので、引数を `gh` に素通しするラッパーは allow に置かない。条件と信頼する範囲は [ADR 0002](adr/0002-claude-code-sandbox-gh-investigation.md) の 2026-12-16 の追記に記す。既存の低リスクな項目は `npm list` と WebFetch の domain で、WebFetch は Bash ではなく tool のルールである。`npm list` に allow が必要かは、今回は再確認していない。`Bash(fish -n)` も削除した。ワイルドカードがないため引数なしの `fish -n` にしか一致せず、`fish -n <file>` には効いていなかった。allow に一致した呼び出しは分類器より先に解決される。そのため、組織が配布する管理設定 (server-managed settings) の `autoMode.hard_deny` は適用されないと推定している (docs には明記されていない)。sandbox 外の retry も承認なしで実行される (#443 で実測)。この理由から、次の 16 件を削除した。
+Claude の `permissions.allow` には、sandbox 外での実行を必要とする読み取り系 `gh`、読み取り専用ラッパー `gh-pr-review-comments`、既存の低リスクな項目だけを置く。ラッパー (`dot_local/bin/executable_gh-pr-review-comments`) は host (github.com)・HTTP method (GET)・endpoint の形・jq フィルタ・pager を固定し、検証した `<owner>/<repo>` と PR 番号以外の引数を受け付けない。例外は単独の `-h` / `--help` で、shell の builtin だけで usage を出し、`gh` を呼ばない。allow に一致すると分類器を通らないので、引数を `gh` に素通しするラッパーは allow に置かない。条件と信頼する範囲は [ADR 0002](adr/0002-claude-code-sandbox-gh-investigation.md) の 2026-12-16 の追記に記す。既存の低リスクな項目は `npm list` と WebFetch の domain で、WebFetch は Bash ではなく tool のルールである。`npm list` に allow が必要かは、今回は再確認していない。`Bash(fish -n)` も削除した。ワイルドカードがないため引数なしの `fish -n` にしか一致せず、`fish -n <file>` には効いていなかった。allow に一致した呼び出しは分類器より先に解決される。そのため、組織が配布する管理設定 (server-managed settings) の `autoMode.hard_deny` は適用されないと推定している (docs には明記されていない)。sandbox 外の retry も承認なしで実行される (#443 で実測)。この理由から、次の 16 件を削除した。
 
 - `npm test` / `yarn test` / `cargo build` / `cargo test` / `cargo check`: repo のスクリプトを通して任意のコマンドを実行できる
 - `git fetch`: `--upload-pack` で任意のコマンドを実行できる
@@ -45,7 +45,7 @@ verifier はこれらと、末尾のワイルドカードの別表記 (` *`) の
 
 ## command 除外の整理
 
-`excludedCommands` は `[]` にする。PR #438 が 2.1.310 で確認した照合規則では裸名は完全一致で、従来の3件は引数付き実行に効かなかった。過去版やこの統合作業環境での再実測とは区別する。`gh *` は write / extension まで sandbox 外へ広げるため採用しない。狭い閲覧系 prefix の除外も追加しない。#443 で `gh pr view *` の除外を実測したが、省けるのは sandbox 内で失敗する初回の試行だけで、除外 policy とテストの変更に見合わない。読み取り系 `gh` は `excludedCommands` ではなく `permissions.allow` で扱う。2026-11-02 の実測 (#443、2.1.310 Linux / 2.1.316 macOS) では、`permissions.allow` に一致する呼び出しは sandbox 外の retry でも承認なしで実行され、一致しない読み取りは承認を求めた。除外が一致した場合に外れるのは OS の filesystem / network sandbox であり、通常の permission flow ではない。明示的な ask は残り、read-only 判定や allow rule で許可される場合を除いて分類器が評価するため、全 call が分類器に回る保証でもない。詳細は [ADR 0002](adr/0002-claude-code-sandbox-gh-investigation.md)。
+`excludedCommands` には、`permissions.allow` に置いた読み取り系 `gh` と `gh-pr-review-comments` だけを置く。これらは以前から sandbox 外の retry が承認なしで通っていたため、除外で増える露出は小さく、sandbox 内で必ず失敗する初回の試行を省ける。verifier は一覧の完全一致を検査するので、読み取りを足すときは allow・除外・verifier・negative test を同時に直す。PR #438 が 2.1.310 で確認した照合規則では裸名は完全一致で、従来の3件は引数付き実行に効かなかった。過去版やこの統合作業環境での再実測とは区別する。`gh *` は write / extension まで sandbox 外へ広げるため採用しない。`gh api` と書き込み系も除外しない。パイプ・`cd`・リダイレクトを含む呼び出しは sandbox 内に残ることがあり、その場合は従来どおり retry になる。2026-11-02 の実測 (#443、2.1.310 Linux / 2.1.316 macOS) では、`permissions.allow` に一致する呼び出しは sandbox 外の retry でも承認なしで実行され、一致しない読み取りは承認を求めた。除外が一致した場合に外れるのは OS の filesystem / network sandbox であり、通常の permission flow ではない。明示的な ask は残り、read-only 判定や allow rule で許可される場合を除いて分類器が評価するため、全 call が分類器に回る保証でもない。詳細は [ADR 0002](adr/0002-claude-code-sandbox-gh-investigation.md) の 2026-12-22 の追記。
 
 ## 例外の棚卸し
 
@@ -56,7 +56,7 @@ verifier はこれらと、末尾のワイルドカードの別表記 (` *`) の
 | Claude `allowAllUnixSockets: true` | SSH agent 等との接続。Docker daemon に到達できても完全な隔離ではない。全 socket を許可する必要があるか、限定できるかは未検証 |
 | Claude `allowLocalBinding: true` | ローカル開発サーバー。必要な実行経路と OS 差は未検証 |
 | Claude `enableWeakerNestedSandbox: true` | nested sandbox の互換性。必要な環境と保護への影響は未検証 |
-| Claude `allowUnsandboxedCommands: true` | sandbox で動かないツールの retry。allow に一致する retry は承認なしで実行される (#443 で実測)。読み取り系 `gh` の allow はこの retry に依存する。repo のコードを実行しうる `npm test` / `cargo test` / `git fetch` などの allow は削除した (上記) |
+| Claude `allowUnsandboxedCommands: true` | sandbox で動かないツールの retry。allow に一致する retry は承認なしで実行される (#443 で実測)。読み取り系 `gh` は `excludedCommands` で最初から sandbox 外で動くが、パイプなどで sandbox 内に残った呼び出しはこの retry に依存する。repo のコードを実行しうる `npm test` / `cargo test` / `git fetch` などの allow は削除した (上記) |
 | Claude の追加 write 領域 | `/tmp`、SSH known_hosts。Codex plugin data は #275 で外した。各用途と最小範囲を再確認する。書き込み許可を足すときは `tests/codex/verify_claude_update_policy.py` の `ALLOWED_WRITE_GRANTS` に、変換後の書き込み許可を 1 件足す |
 | Claude の追加 read 領域 | SSH config / config.local / known_hosts、OrbStack SSH config。秘密鍵の許可とは区別し、deny と併せて必要性を確認する |
 | Codex の追加 `writable_roots` | machine-local の free 設定。端末ごとに再確認する |

@@ -2,7 +2,7 @@
 
 ## Status
 
-Superseded (2026-10-27). The Decision below rested on the conclusion that `excludedCommands` cannot bypass the `trustd` Mach service restriction. That conclusion most likely came from tests in which the exclusion never matched: `sandbox.excludedCommands` uses the same matching as Bash permission rules (verified on 2.1.310; not re-checked on the older versions the original tests used), the bare entry `gh` matches only `gh` with no arguments, so those `gh <args>` invocations most likely remained sandboxed. With the wildcard entry `gh *`, a standalone `gh` call runs outside the sandbox and TLS to `api.github.com` succeeds without `dangerouslyDisableSandbox`. This is historical probe evidence from [PR #438](https://github.com/toku345/dotfiles/pull/438), not a new probe during integration. The current configuration is recorded in [Re-investigation 2026-10-27](#re-investigation-2026-10-27). The investigation results below remain accurate for `gh` running *inside* the sandbox.
+Superseded (2026-10-27). The Decision below rested on the conclusion that `excludedCommands` cannot bypass the `trustd` Mach service restriction. That conclusion most likely came from tests in which the exclusion never matched: `sandbox.excludedCommands` uses the same matching as Bash permission rules (verified on 2.1.310; not re-checked on the older versions the original tests used), the bare entry `gh` matches only `gh` with no arguments, so those `gh <args>` invocations most likely remained sandboxed. With the wildcard entry `gh *`, a standalone `gh` call runs outside the sandbox and TLS to `api.github.com` succeeds without `dangerouslyDisableSandbox`. This is historical probe evidence from [PR #438](https://github.com/toku345/dotfiles/pull/438), not a new probe during integration. The re-investigation is recorded in [Re-investigation 2026-10-27](#re-investigation-2026-10-27), and the current `excludedCommands` list in [Follow-up 2026-12-22](#follow-up-2026-12-22-exclude-allow-listed-reads-from-the-sandbox). The investigation results below remain accurate for `gh` running *inside* the sandbox.
 
 ## Context (historical)
 
@@ -65,6 +65,8 @@ Reported and verified in [PR #438](https://github.com/toku345/dotfiles/pull/438)
 
 ### Decision
 
+> The empty list is superseded: see [Follow-up 2026-12-22](#follow-up-2026-12-22-exclude-allow-listed-reads-from-the-sandbox). `gh *` stays rejected.
+
 Set `sandbox.excludedCommands` to `[]`: remove the ineffective bare `docker`, `gh`, and `codex` entries without turning them into blanket exclusions.
 
 - Do not adopt `gh *`: it would automatically put writes, extensions, and other arbitrary `gh` invocations outside the filesystem/network sandbox. Prior retries do not establish that every future invocation has equivalent exposure.
@@ -102,6 +104,8 @@ After adding the new entries (Linux, overlaid with `--settings`), retries of `gh
 The prompts in the Issue most likely came from reads without an allow entry.
 
 ### Decision
+
+> The `excludedCommands` part is superseded: see [Follow-up 2026-12-22](#follow-up-2026-12-22-exclude-allow-listed-reads-from-the-sandbox).
 
 Add `gh pr checks`, `gh pr status`, `gh repo view` and `gh run list` to `permissions.allow`. Keep `sandbox.excludedCommands` at `[]`.
 
@@ -168,6 +172,34 @@ A wrapper that forwards arguments to `gh api` must not be allow-listed: it would
 - GitHub Enterprise Server hosts are out of scope because the host is fixed.
 - Thread state (resolved, outdated) is only available from GraphQL and is not returned. Reading it still goes through `gh api graphql` and its prompt.
 - The verifier checks `permissions.allow` against a forbidden list, not an exact list, so it does not stop a later, looser wrapper from being added. The conditions above are enforced by review.
+
+## Follow-up 2026-12-22: exclude allow-listed reads from the sandbox
+
+### Context
+
+The 2026-11-02 decision accepted one failing sandboxed attempt before every allow-listed `gh` read. In daily use that friction turned out not to be worth it: each read costs a failed call and a retry. Claude Code's [sandbox troubleshooting docs](https://code.claude.com/docs/en/sandbox-troubleshooting.md#go-based-clis-fail-tls-verification-on-macos) recommend adding a pattern such as `gh *` to `sandbox.excludedCommands` when `gh` fails TLS verification on macOS, and the [setup docs](https://code.claude.com/docs/en/sandbox-setup.md) advise keeping each pattern as narrow as the program allows.
+
+### Decision
+
+Set `sandbox.excludedCommands` to exactly the `gh` reads that are already in `permissions.allow`, plus `gh-pr-review-comments *`. `permissions` does not change.
+
+- The added exposure is small: an allow-listed read already ran outside the sandbox, without a prompt, on its retry. The exclusion only removes the failing first attempt.
+- `gh *` stays rejected, because it also covers writes, extensions and `gh api`. `gh api`, the listed writes and reads without an allow entry are not excluded.
+- `tests/codex/verify_claude_update_policy.py` pins the exact list (`APPROVED_SANDBOX_EXCLUSIONS`). Adding a read means updating the allow list, the exclusion list, the verifier and its negative test together.
+- Masking the token (`sandbox.credentials.files` with `"mode": "mask"`) is not used: the [settings reference](https://code.claude.com/docs/en/settings-reference.md#sandbox-credentials-files) says macOS makes the file unreadable instead, and substitution needs the experimental TLS termination.
+
+### Findings
+
+Measured on Claude Code 2.1.354 / macOS with headless `claude -p --permission-mode manual`, passing this list through `--settings` on top of the live user settings:
+
+- One call for each of the 11 entries succeeded on the first attempt, without `dangerouslyDisableSandbox` and without a prompt.
+- `gh pr checks ... | jq length` stayed sandboxed and failed reading `~/.config/gh/hosts.yml`.
+- `gh api` still needed approval. This shows that the ask rule holds, not that the call would be sandboxed; the exact-list check covers the latter.
+
+### Accepted trade-offs
+
+- Calls with a pipe, `cd`, a redirection or a substitution can stay sandboxed and still fail first.
+- Not measured on Linux.
 
 ## TODO
 

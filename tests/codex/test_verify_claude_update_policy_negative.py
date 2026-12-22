@@ -112,6 +112,21 @@ EXPECTED_FORBIDDEN_ALLOW_ENTRIES = {
 }
 
 
+EXPECTED_SANDBOX_EXCLUSIONS = {
+    "gh issue list *",
+    "gh issue view *",
+    "gh pr diff *",
+    "gh pr list *",
+    "gh pr view *",
+    "gh pr checks *",
+    "gh pr status *",
+    "gh repo view *",
+    "gh run list *",
+    "gh search *",
+    "gh-pr-review-comments *",
+}
+
+
 def load_verifier() -> ModuleType:
     spec = importlib.util.spec_from_file_location("verify_claude_update_policy", VERIFY_SCRIPT)
     if spec is None or spec.loader is None:
@@ -127,6 +142,7 @@ def assert_pin_contents(verifier: ModuleType) -> None:
         ("REQUIRED_ASK_ENTRIES", EXPECTED_ASK_ENTRIES),
         ("REQUIRED_DENY_ENTRIES", EXPECTED_DENY_ENTRIES),
         ("FORBIDDEN_ALLOW_ENTRIES", EXPECTED_FORBIDDEN_ALLOW_ENTRIES),
+        ("APPROVED_SANDBOX_EXCLUSIONS", EXPECTED_SANDBOX_EXCLUSIONS),
     ):
         actual = set(getattr(verifier, name))
         missing = sorted(expected - actual)
@@ -579,9 +595,12 @@ def main() -> None:
         )
     )
 
-    # Pin the conservative policy, not merely wildcard syntax: neither old
-    # ineffective bare entries nor blanket/narrow unverified escapes may return.
+    # Pin the exact list, not merely wildcard syntax: neither old ineffective
+    # bare entries nor broader or unreviewed escapes may be added.
+    approved = baseline["sandbox"]["excludedCommands"]
     for excluded in (
+        [], approved[:-1], approved + ["gh *"], approved + ["gh api *"],
+        approved + ["gh pr merge *"],
         ["gh"], ["gh *"], ["gh:*"], ["gh pr view *"],
         ["docker"], ["codex"], ["gh *", "docker"],
         ["*"], [1], "gh *", None,
@@ -590,13 +609,13 @@ def main() -> None:
         data["sandbox"]["excludedCommands"] = excluded
         mutations.append(
             (f"unapproved sandbox exclusions: {excluded!r}", data,
-             "sandbox.excludedCommands must be an empty array")
+             "sandbox.excludedCommands must equal APPROVED_SANDBOX_EXCLUSIONS")
         )
     data = copy.deepcopy(baseline)
     data["sandbox"].pop("excludedCommands")
     mutations.append(
         ("exclusion policy removed", data,
-         "sandbox.excludedCommands must be an empty array")
+         "sandbox.excludedCommands must equal APPROVED_SANDBOX_EXCLUSIONS")
     )
     for sandbox in (None, [], "sandbox"):
         data = copy.deepcopy(baseline)
@@ -731,7 +750,7 @@ def main() -> None:
             text=True, capture_output=True, check=False,
         )
         if result.returncode != 1 or (
-            "ERROR: sandbox.excludedCommands must be an empty array" not in result.stderr
+            "ERROR: sandbox.excludedCommands must equal APPROVED_SANDBOX_EXCLUSIONS" not in result.stderr
         ):
             raise AssertionError(
                 f"CLI sandbox policy test: exit={result.returncode}; "

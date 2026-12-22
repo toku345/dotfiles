@@ -147,7 +147,19 @@
       ]
     },
     "enableWeakerNestedSandbox": true,
-    "excludedCommands": []
+    "excludedCommands": [
+      "gh issue list *",
+      "gh issue view *",
+      "gh pr diff *",
+      "gh pr list *",
+      "gh pr view *",
+      "gh pr checks *",
+      "gh pr status *",
+      "gh repo view *",
+      "gh run list *",
+      "gh search *",
+      "gh-pr-review-comments *"
+    ]
   },
   "alwaysThinkingEnabled": true,
   "effortLevel": "high",
