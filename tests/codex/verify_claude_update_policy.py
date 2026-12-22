@@ -461,6 +461,14 @@ def validate_permission_gates(data: object) -> list[str]:
         for entry in FORBIDDEN_ALLOW_ENTRIES:
             if entry in allow:
                 failures.append(f'permissions.allow must not contain "{entry}"')
+        # An exclusion is approved only because the same read is allow-listed, so
+        # dropping the allow entry must drop the exclusion too.
+        for pattern in APPROVED_SANDBOX_EXCLUSIONS:
+            command = pattern.removesuffix(" *")
+            if f"Bash({command}:*)" not in allow and f"Bash({command} *)" not in allow:
+                failures.append(
+                    f'permissions.allow must cover sandbox exclusion "{pattern}"'
+                )
 
     # Keep bypassPermissions out of the baseline: it skips normal permission
     # checks even though some explicit prompts can survive in current versions.

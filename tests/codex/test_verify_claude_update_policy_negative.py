@@ -611,6 +611,13 @@ def main() -> None:
             (f"unapproved sandbox exclusions: {excluded!r}", data,
              "sandbox.excludedCommands must equal APPROVED_SANDBOX_EXCLUSIONS")
         )
+    for pattern in sorted(EXPECTED_SANDBOX_EXCLUSIONS):
+        data = copy.deepcopy(baseline)
+        data["permissions"]["allow"].remove(f"Bash({pattern.removesuffix(' *')}:*)")
+        mutations.append(
+            (f"sandbox exclusion without its allow entry: {pattern}", data,
+             f'permissions.allow must cover sandbox exclusion "{pattern}"')
+        )
     data = copy.deepcopy(baseline)
     data["sandbox"].pop("excludedCommands")
     mutations.append(

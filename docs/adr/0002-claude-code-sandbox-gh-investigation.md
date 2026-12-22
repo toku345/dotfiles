@@ -185,7 +185,7 @@ Set `sandbox.excludedCommands` to exactly the `gh` reads that are already in `pe
 
 - The added exposure is small: an allow-listed read already ran outside the sandbox, without a prompt, on its retry. The exclusion only removes the failing first attempt.
 - `gh *` stays rejected, because it also covers writes, extensions and `gh api`. `gh api`, the listed writes and reads without an allow entry are not excluded.
-- `tests/codex/verify_claude_update_policy.py` pins the exact list (`APPROVED_SANDBOX_EXCLUSIONS`). Adding a read means updating the allow list, the exclusion list, the verifier and its negative test together.
+- `tests/codex/verify_claude_update_policy.py` pins the exact list (`APPROVED_SANDBOX_EXCLUSIONS`) and requires a matching `permissions.allow` entry for each exclusion. Adding a read means updating the allow list, the exclusion list, the verifier and its negative test together.
 - Masking the token (`sandbox.credentials.files` with `"mode": "mask"`) is not used: the [settings reference](https://code.claude.com/docs/en/settings-reference.md#sandbox-credentials-files) says macOS makes the file unreadable instead, and substitution needs the experimental TLS termination.
 
 ### Findings
@@ -194,7 +194,7 @@ Measured on Claude Code 2.1.354 / macOS with headless `claude -p --permission-mo
 
 - One call for each of the 11 entries succeeded on the first attempt, without `dangerouslyDisableSandbox` and without a prompt.
 - `gh pr checks ... | jq length` stayed sandboxed and failed reading `~/.config/gh/hosts.yml`.
-- `gh api` still needed approval. This shows that the ask rule holds, not that the call would be sandboxed; the exact-list check covers the latter.
+- `gh api` still needed approval. This shows that the ask rule holds, not that the call would be sandboxed. The exact-list check only guarantees that the managed settings contain no exclusion for `gh api`.
 
 ### Accepted trade-offs
 
