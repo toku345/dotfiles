@@ -4,6 +4,8 @@
 
 Accepted (§3 asdf exclusion and §6 language manager scope superseded by ADR 0023; `git-gtr` removed from both OSs by ADR 0043)
 
+**2026-12-19 追記**　Linux・macOS ともに direnv の初期導入とシェルの自動読み込みを廃止する。ディレクトリの移動で秘密情報がシェルや子プロセスへ渡る経路を減らし、[ADR 0041](0041-mise-for-cli-and-runtime-management.md) の shims を維持する。[移行手順](../mise.md#direnv-からの移行) を参照。パッケージ一覧の変更で既存端末の apt・brew が再実行されるのを避けるため、一括導入は初期設定時の明示指定に限定する。以下は当時の判断記録。
+
 ## Context
 
 The repository has been macOS-only. Adding Linux support (primary target: Ubuntu / DGX OS as an SSH-accessed development server) raises several architectural questions:

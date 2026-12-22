@@ -94,10 +94,11 @@ jobs:
         run: |
           echo "=== Chezmoi Configuration Check ==="
 
-          brew_env_target="$(chezmoi --source . target-path dot_homebrew/brew.env)"
+          brew_env_source="private_dot_homebrew/private_brew.env"
+          brew_env_target="$(chezmoi --source . target-path "$brew_env_source")"
           expected_brew_env_target="$HOME/.homebrew/brew.env"
           if [ "$brew_env_target" != "$expected_brew_env_target" ]; then
-            echo "ERROR: dot_homebrew/brew.env maps to '$brew_env_target', expected '$expected_brew_env_target'" >&2
+            echo "ERROR: $brew_env_source maps to '$brew_env_target', expected '$expected_brew_env_target'" >&2
             exit 1
           fi
 
@@ -161,7 +162,7 @@ jobs:
       # runner image's preinstalled Node is not guaranteed (apt nodejs ships
       # v18 on Ubuntu 24.04). Pinned to current Active LTS (Node 24).
       - name: Setup Node 24
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -182,7 +183,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node 24
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -258,6 +259,8 @@ jobs:
           echo "$HOMEBREW_PREFIX/bin" >> "$GITHUB_PATH"
           brew install bash chezmoi herdr
           bash5_bin="$(brew --prefix bash)/bin/bash"
+          # Let the child Bash report its own path and version.
+          # shellcheck disable=SC2016
           "$bash5_bin" -c 'printf "Bats interpreter: %s %s\n" "$BASH" "$BASH_VERSION"; (( BASH_VERSINFO[0] >= 5 ))'
           echo "BASH5_BIN=$bash5_bin" >> "$GITHUB_ENV"
           echo "${bash5_bin%/*}" >> "$GITHUB_PATH"
@@ -269,7 +272,7 @@ jobs:
         run: herdr config check
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Prepare isolated config policy dependencies
         run: |
@@ -278,7 +281,7 @@ jobs:
           echo "CODEX_CONFIG_TEST_PYTHON=$policy_test_root/data/codex-config-policy/venv/bin/python" >> "$GITHUB_ENV"
 
       - name: Setup Node 24
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -301,8 +304,8 @@ jobs:
           test "$(grep -Ec '^ok [12] ' "$tap")" -eq 2
           ! grep -Eq '^ok .*# skip' "$tap"
 
-      - name: Test Codex co-dev handoff hook
-        run: python3 -B tests/codex/test_co_dev_handoff.py
+      - name: Test co-dev handoff hook (Codex and Claude Code)
+        run: python3 -B tests/hooks/test_co_dev_handoff.py
 
       - name: Run bats test suite
         run: |
@@ -331,7 +334,7 @@ jobs:
         if: matrix.python != 'uv-managed'
         with:
           python-version: ${{ matrix.python }}
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install chezmoi for isolated integration tests
         run: |
           mkdir -p "$RUNNER_TEMP/policy-bin"
@@ -395,8 +398,8 @@ jobs:
             tests/bats/test_hw.bats \
             tests/bats/test_gh_pr_review_comments.bats \
             tests/bats/test_secret_scanning_baseline.bats \
-            tests/bats/test_codex_fugu.bats \
             tests/bats/test_reviewed_upgrade_common.bats \
+            tests/bats/test_homebrew_permissions.bats \
             tests/bats/test_brew_reviewed_cask_upgrade.bats \
             tests/bats/test_brew_reviewed_upgrade.bats \
             tests/bats/test_ghostty_theme.bats \
@@ -406,6 +409,8 @@ jobs:
       - name: Run Codex launcher tests with Homebrew Bash
         run: |
           export PATH="${BASH5_BIN%/*}:$PATH"
+          # Let the child Bash report its own path and version.
+          # shellcheck disable=SC2016
           "$BASH5_BIN" -c 'printf "Launcher interpreter: %s %s\n" "$BASH" "$BASH_VERSION"; (( BASH_VERSINFO[0] >= 5 ))'
           "$BASH5_BIN" "$BATS_BIN" tests/bats/test_codex_launchers.bats
 

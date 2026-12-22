@@ -25,7 +25,7 @@ setup() {
 
   cat >"$FIXTURE" <<'EOF'
 approval_policy = "never"
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 plan_mode_reasoning_effort = "low"
 sandbox_mode = "danger-full-access"
@@ -50,10 +50,10 @@ trust_level = "trusted"
 [tui]
 status_line_use_colors = false
 
-# >>> fugu:model_providers.sakana >>>
-[model_providers.sakana]
-name = "Sakana API"
-# <<< fugu:model_providers.sakana <<<
+# >>> vendor:model_providers.example >>>
+[model_providers.example]
+name = "Example API"
+# <<< vendor:model_providers.example <<<
 EOF
 }
 
@@ -76,7 +76,7 @@ toml_valid() {
 import sys, tomllib
 with open(sys.argv[1], "rb") as stream:
     data = tomllib.load(stream)
-assert data["model"] == "gpt-6.2-sol"
+assert data["model"] == "gpt-6.3-astra"
 assert data["model_reasoning_effort"] == "medium"
 assert data["plan_mode_reasoning_effort"] == "xhigh"
 ' "$OUT"
@@ -98,15 +98,15 @@ assert data["plan_mode_reasoning_effort"] == "xhigh"
   grep -qxF 'writable_roots = ["/w"]' "$OUT"
   grep -qxF 'trust_level = "trusted"' "$OUT"
   grep -qxF 'prevent_idle_sleep = true' "$OUT"
-  grep -qxF '# >>> fugu:model_providers.sakana >>>' "$OUT"
-  grep -qxF 'name = "Sakana API"' "$OUT"
-  grep -qxF '# <<< fugu:model_providers.sakana <<<' "$OUT"
+  grep -qxF '# >>> vendor:model_providers.example >>>' "$OUT"
+  grep -qxF 'name = "Example API"' "$OUT"
+  grep -qxF '# <<< vendor:model_providers.example <<<' "$OUT"
   toml_valid "$OUT"
 }
 
 @test "does not rewrite an array pin that Codex reformatted" {
   cat <<'EOF' | merge
-model = "gpt-6.1-sol"
+model = "gpt-6.2-astra"
 [tui]
 status_line = [
   "model-with-reasoning",
@@ -127,7 +127,7 @@ EOF
 
 @test "restores a live model and both efforts to their pins without warnings" {
   merge <"$FIXTURE"
-  grep -qxF 'model = "gpt-6.2-sol"' "$OUT"
+  grep -qxF 'model = "gpt-6.3-astra"' "$OUT"
   grep -qxF 'model_reasoning_effort = "medium"' "$OUT"
   grep -qxF 'plan_mode_reasoning_effort = "xhigh"' "$OUT"
   [ ! -s "$ERR" ]

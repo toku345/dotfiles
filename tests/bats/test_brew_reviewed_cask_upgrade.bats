@@ -8,6 +8,7 @@ load test_helper_reviewed_checks
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SOURCE="$REPO_ROOT/dot_local/bin/executable_brew-reviewed-cask-upgrade"
+  BREW_ENV_SOURCE="$REPO_ROOT/private_dot_homebrew/private_brew.env"
   TEST_HOME="$BATS_TEST_TMPDIR/home"
   TEST_BIN="$BATS_TEST_TMPDIR/bin"
   BREW_STUB_LOG="$BATS_TEST_TMPDIR/brew.log"
@@ -27,7 +28,7 @@ setup() {
 
   mkdir -p "$TEST_HOME/.homebrew" "$TEST_BIN" \
     "$BREW_STUB_CASKROOM/.metadata"
-  cp "$REPO_ROOT/dot_homebrew/brew.env" "$TEST_HOME/.homebrew/brew.env"
+  cp "$BREW_ENV_SOURCE" "$TEST_HOME/.homebrew/brew.env"
   printf 'yes\n' >"$YES_FILE"
   printf 'no\n' >"$NO_FILE"
   : >"$BREW_STUB_LOG"
@@ -444,7 +445,7 @@ refute_log_contains() {
   [ "$status" -eq 1 ]
   refute_log_contains $'update'
 
-  cp "$REPO_ROOT/dot_homebrew/brew.env" "$HOME/.homebrew/brew.env"
+  cp "$BREW_ENV_SOURCE" "$HOME/.homebrew/brew.env"
   export BREW_STUB_EFFECTIVE_NO_ASK=true
   run brew-reviewed-cask-upgrade codex -- smoke-command
   [ "$status" -eq 1 ]

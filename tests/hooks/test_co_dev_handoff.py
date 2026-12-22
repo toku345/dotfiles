@@ -11,7 +11,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / ".codex/hooks/co-dev-handoff.py"
+# 各 runtime の sandbox が書き込みを防ぐのは自分の hooks ディレクトリだけなので、同じ本体を両方に置く。
+HOOKS = {runtime: ROOT / f".{runtime}/hooks/co-dev-handoff.py" for runtime in ("claude", "codex")}
 PROMPT = "co-dev 引き渡し"
 CANCEL_PROMPT = "co-dev 引き渡し中止"
 RECORD = """### 利用例の確認
@@ -21,16 +22,29 @@ RECORD = """### 利用例の確認
 - 観察: Bonjour、終了コード 0"""
 
 
-class HandoffTest(unittest.TestCase):
+class HandoffTest:
+    """共通のケース。runtime・ターン識別子のキー・配線はサブクラスで指定する。"""
+
+    RUNTIME = TURN_KEY = CONFIG = CONFIG_CWD = None
+
     def setUp(self):
         temp = self.enterContext(tempfile.TemporaryDirectory())
-        self.env = {**os.environ, "TMPDIR": temp}
+        self.env = {**os.environ, "TMPDIR": temp, "CLAUDE_PROJECT_DIR": str(ROOT)}
+
+    def event(self, action, fields):
+        # ケース中の turn_id は、runtime ごとのキーに読み替えて渡す。
+        fields = dict(fields)
+        turn = fields.pop("turn_id", "turn")
+        return {"hook_event_name": action, "session_id": "session",
+                self.TURN_KEY: turn, **fields}
+
+    def hooks(self):
+        return json.loads((ROOT / self.CONFIG).read_text())["hooks"]
 
     def invoke(self, action, **fields):
-        event = {"hook_event_name": action, "session_id": "session",
-                 "turn_id": "turn", **fields}
         run = subprocess.run(
-            [sys.executable, "-B", str(HOOK)], input=json.dumps(event), text=True,
+            [sys.executable, "-B", str(HOOKS[self.RUNTIME]), "--runtime", self.RUNTIME],
+            input=json.dumps(self.event(action, fields)), text=True,
             capture_output=True, check=True, env=self.env,
         )
         return json.loads(run.stdout) if run.stdout else {}
@@ -45,15 +59,34 @@ class HandoffTest(unittest.TestCase):
         return self.invoke("UserPromptSubmit", prompt=CANCEL_PROMPT, **fields)
 
     def test_config_wires_both_events(self):
-        hooks = json.loads((ROOT / ".codex/hooks.json").read_text())["hooks"]
+        hooks = self.hooks()
         for event in ("UserPromptSubmit", "Stop"):
             commands = [hook["command"] for group in hooks[event]
                         for hook in group["hooks"]]
-            self.assertEqual(sum("co-dev-handoff.py" in cmd for cmd in commands), 1)
-        self.assertIn("verify-on-stop.sh", hooks["Stop"][0]["hooks"][0]["command"])
+            wired = [cmd for cmd in commands if "co-dev-handoff.py" in cmd]
+            self.assertEqual(len(wired), 1)
+            self.assertIn(f"--runtime {self.RUNTIME}", wired[0])
+            self.assertIn(f"/.{self.RUNTIME}/hooks/co-dev-handoff.py", wired[0])
+
+    def test_configured_commands_do_not_block_when_the_script_is_missing(self):
+        project = Path(self.env["TMPDIR"]) / "project"
+        project.mkdir()
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
+        hooks = self.hooks()
+        for action in ("UserPromptSubmit", "Stop"):
+            command, = (hook["command"] for group in hooks[action]
+                        for hook in group["hooks"] if "co-dev-handoff.py" in hook["command"])
+            with self.subTest(action=action):
+                run = subprocess.run(
+                    ["/bin/sh", "-c", command], input="{}", text=True, capture_output=True,
+                    cwd=project, env={**self.env, "CLAUDE_PROJECT_DIR": str(project)},
+                )
+                # exit 2 はブロックになり、全プロンプトが拒否される。
+                self.assertEqual((run.returncode, run.stdout), (1, ""))
+                self.assertIn("co-dev-handoff.py", run.stderr)
 
     def test_configured_commands_skip_only_when_python_is_unavailable(self):
-        hooks = json.loads((ROOT / ".codex/hooks.json").read_text())["hooks"]
+        hooks = self.hooks()
         bin_dir = Path(self.env["TMPDIR"]) / "bin"
         bin_dir.mkdir()
         (bin_dir / "git").symlink_to(shutil.which("git"))
@@ -61,12 +94,11 @@ class HandoffTest(unittest.TestCase):
         for action in ("UserPromptSubmit", "Stop"):
             command, = (hook["command"] for group in hooks[action]
                         for hook in group["hooks"] if "co-dev-handoff.py" in hook["command"])
-            event = {"hook_event_name": action, "session_id": "session",
-                     "turn_id": "turn", "prompt": PROMPT, "last_assistant_message": RECORD}
+            event = self.event(action, {"prompt": PROMPT, "last_assistant_message": RECORD})
             with self.subTest(action=action):
                 args = ["/bin/sh", "-c", command]
                 kwargs = dict(input=json.dumps(event), text=True, capture_output=True,
-                              cwd=ROOT / ".codex", env={**self.env, "PATH": str(bin_dir)})
+                              cwd=ROOT / self.CONFIG_CWD, env={**self.env, "PATH": str(bin_dir)})
                 missing = subprocess.run(args, **kwargs)
                 self.assertEqual((missing.returncode, missing.stdout, missing.stderr), (0, "", ""))
                 python.symlink_to(sys.executable)
@@ -153,7 +185,7 @@ class HandoffTest(unittest.TestCase):
                 self.assertEqual(self.stop(message, turn_id=str(i))["decision"], "block")
 
     def test_cannot_arm_when_state_path_is_unavailable(self):
-        state = Path(self.env["TMPDIR"]) / f"codex-co-dev-handoff-{os.getuid()}"
+        state = Path(self.env["TMPDIR"]) / f"{self.RUNTIME}-co-dev-handoff-{os.getuid()}"
         state.touch()
         self.assertEqual(self.arm()["decision"], "block")
         self.assertEqual(self.stop(), {})
@@ -161,6 +193,46 @@ class HandoffTest(unittest.TestCase):
     def test_missing_turn_id_cannot_arm_or_block_unrelated_turn(self):
         self.assertEqual(self.arm(turn_id=None)["decision"], "block")
         self.assertEqual(self.stop(turn_id=None), {})
+
+
+class CodexHandoffTest(HandoffTest, unittest.TestCase):
+    RUNTIME, TURN_KEY, CONFIG, CONFIG_CWD = "codex", "turn_id", ".codex/hooks.json", ".codex"
+
+    def test_project_stop_hooks_keep_verify_first(self):
+        self.assertIn("verify-on-stop.sh", self.hooks()["Stop"][0]["hooks"][0]["command"])
+
+
+class ClaudeHandoffTest(HandoffTest, unittest.TestCase):
+    RUNTIME, TURN_KEY, CONFIG, CONFIG_CWD = "claude", "prompt_id", ".claude/settings.json", ".claude"
+
+    def test_shared_settings_wire_only_the_handoff_hook(self):
+        commands = [hook["command"] for groups in self.hooks().values()
+                    for group in groups for hook in group["hooks"]]
+        self.assertEqual(len(commands), 2)
+        self.assertTrue(all("co-dev-handoff.py" in cmd for cmd in commands))
+
+    def test_turn_id_alone_does_not_arm_a_claude_turn(self):
+        event = {"hook_event_name": "UserPromptSubmit", "session_id": "session",
+                 "turn_id": "turn", "prompt": PROMPT}
+        run = subprocess.run(
+            [sys.executable, "-B", str(HOOKS["claude"]), "--runtime", "claude"],
+            input=json.dumps(event), text=True, capture_output=True, check=True, env=self.env,
+        )
+        self.assertEqual(json.loads(run.stdout)["decision"], "block")
+
+
+class HookScriptTest(unittest.TestCase):
+    def test_both_copies_are_identical(self):
+        self.assertEqual(HOOKS["claude"].read_bytes(), HOOKS["codex"].read_bytes())
+
+    def test_argument_errors_do_not_block(self):
+        for runtime, hook in HOOKS.items():
+            for args in ([], ["--runtime", "other"]):
+                with self.subTest(runtime=runtime, args=args):
+                    run = subprocess.run([sys.executable, "-B", str(hook), *args], input="{}",
+                                         text=True, capture_output=True)
+                    self.assertEqual((run.returncode, run.stdout), (1, ""))
+                    self.assertIn("--runtime", run.stderr)
 
 
 if __name__ == "__main__":

@@ -27,6 +27,21 @@ gh auth status
 
 `brew developer state` はdisabledか、少なくとも`HOMEBREW_UPDATE_TO_TAG`によりstable tagへ更新すると表示される必要があります。Bottle attestationには有効なGitHub CLI認証が必要です。
 
+### 設定ディレクトリの権限
+
+Homebrew は、信頼情報の保存先にグループや他のユーザーが書き込めると更新を拒否します。Linux と macOS では、端末の umask による再発を防ぐため、chezmoi の `private_` で `~/.homebrew` を `700`、`brew.env` を `600` に保ちます。`trust.json` とロックファイルは Homebrew が管理します。
+
+既存端末で移行するときは、まず設定先を確認します。`XDG_CONFIG_HOME` または `HOMEBREW_XDG_CONFIG_HOME` が指定されている場合は、その配下の `homebrew` が優先されます。設定先が異なる場合や、対象が自分の所有でない場合、シンボリックリンクの場合は、以下の手順を中止してください。
+
+`brew.env` だけを指定すると親の権限が変わらないため、更新済みの管理元からディレクトリを指定します。
+
+```sh
+chezmoi diff --exclude=scripts ~/.homebrew
+chezmoi apply --dry-run --verbose --exclude=scripts ~/.homebrew
+```
+
+権限だけの変更であることを確認し、`chezmoi apply --exclude=scripts ~/.homebrew` を実行します。以前に `chmod` で直した端末では上書き確認が出ることがあります。対象を確認して、その項目だけ `overwrite` を選びます。最後に `ls -ld ~/.homebrew ~/.homebrew/brew.env` で権限を確認し、上の `diff` で差分が残っていないことを確認します。
+
 ## 通常更新
 
 ### 候補を集めて選ぶ
@@ -296,7 +311,9 @@ Cask を棚卸しし、通常更新で扱えるかを判断するための規則
 
 - エージェントは、Cask の更新、削除、入れ直し、`brew update` を自分では実行しません。コマンドはユーザーに示して、実行してもらいます。
 - `HOMEBREW_NO_AUTO_UPDATE=1` のため、metadata を新しくするには `brew update` が必要です。`brew update` は、改名された Cask を移行するなど、インストール済みの Cask を変えることがあります。ユーザーにそれを伝えてから実行してもらいます。
-- Cask の名前は `find "$(brew --prefix)/Caskroom" -mindepth 1 -maxdepth 1 -type d -exec basename {} \;` で取ります。metadata は `brew info --cask --installed --json=v2` で、更新の有無は `brew outdated --cask --json=v2` で取ります。どちらのコマンドも、定義を読めない Cask を黙って省くことがあるため、名前の一覧には使いません。
+- macOS の棚卸しは、リポジトリで `python3 .agents/skills/homebrew-update/scripts/classify_casks.py` を実行します。スクリプトは `brew list --cask -1`、`brew info --cask --installed --json=v2`、`brew outdated --cask --json=v2` を照合し、導入版、候補版、扱い、理由を出します。`brew info` と `brew outdated` は、定義を読めない Cask を黙って省くことがあるため、名前の一覧には `brew list --cask -1` を使います。
+- 3つの出力で名前や版が食い違う、JSON に出ない、または tap が空の Cask は「要確認」とします。コマンドの失敗、照会の失敗や警告を示す標準エラー、JSON 全体の形式異常では分類せず停止します。
+- スクリプトが「手動確認候補」とした Cask も、旧版のアンインストール処理、展開用の依存、配布元は [手動レビュー対象](#手動レビュー対象) に沿って確認してから通常更新に入れます。棚卸し結果だけで一括更新可とは判断しません。
 
 各 Cask に次の規則を上から順に当てはめ、最初に当たった扱いにします。
 

@@ -139,10 +139,6 @@ if test (uname) = Darwin
     fish_add_path -P -m /opt/homebrew/opt/mysql-client/bin
 end
 
-## direnv
-# https://github.com/direnv/direnv/blob/master/docs/hook.md#fish
-type -q direnv; and direnv hook fish | source
-
 ## shadowenv
 # https://shopify.github.io/shadowenv/getting-started/#add-to-your-shell-profile
 type -q shadowenv; and shadowenv init fish | source
