@@ -36,7 +36,7 @@ EOF
     printf 'ARG[%d]=%s\n' "$index" "$arg"
     index=$((index + 1))
   done
-} > "$GH_STUB_LOG"
+} >> "$GH_STUB_LOG"
 printf '%s\n' "${LC_ALL-unset}" > "$GH_STUB_LOG.locale"
 exit "${GH_STUB_EXIT:-0}"
 EOF
