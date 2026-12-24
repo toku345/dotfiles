@@ -396,7 +396,8 @@ jobs:
             tests/bats/test_codex_hooks.bats \
             tests/bats/test_hook_lint.bats \
             tests/bats/test_hw.bats \
-            tests/bats/test_gh_pr_review_comments.bats \
+            tests/bats/test_gh_here.bats \
+            tests/bats/test_pin_gh_repo.bats \
             tests/bats/test_secret_scanning_baseline.bats \
             tests/bats/test_reviewed_upgrade_common.bats \
             tests/bats/test_homebrew_permissions.bats \

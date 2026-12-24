@@ -1,7 +1,7 @@
 ---
 name: pr-review
 description: >
-  Claude-side pre-PR review gate. Resolves the branch's base ref (gh PR view or explicit
+  Claude-side pre-PR review gate. Resolves the branch's base ref (open PR via gh-here, or explicit
   --base), pins an authoritative diff packet, then launches the pr-review dynamic workflow
   (~/.claude/workflows/pr-review.js) which fans out up to 8 review specialists
   (code-reviewer, security-reviewer, adversarial-reviewer, pr-test-analyzer,
@@ -20,7 +20,7 @@ Run a comprehensive specialist review of the current branch's committed changes 
 
 ## Architecture note (read first)
 
-`gh` does NOT work inside workflow subagents (sandbox-pinned). Everything that needs `gh` or `dangerouslyDisableSandbox` happens HERE in the main session (Preconditions + Collect). The workflow receives all of it as `args` and uses only `git`. Do not move base resolution into the workflow.
+Everything that needs GitHub or `dangerouslyDisableSandbox` happens HERE in the main session (Preconditions + Collect), once, so that every specialist reviews the same pinned base. The workflow receives all of it as `args` and uses only `git`. Do not move base resolution into the workflow.
 
 ## Preconditions
 
@@ -31,7 +31,7 @@ Do not change repository or git state to make a failing precondition pass: no `g
 1. **Workflow tool available** — This gate runs entirely inside `~/.claude/workflows/pr-review.js`. Treat the `Workflow` tool as available if it is callable: it appears in your tool list, or `ToolSearch("select:Workflow")` returns its schema. Abort only when neither holds:
    > "`Workflow` is not exposed in this session, so the gate cannot run. On the Pro plan dynamic workflows are off by default — turn them on from the **Dynamic workflows** row in `/config`, then start a new session (`disableWorkflows` in a settings file and `CLAUDE_CODE_DISABLE_WORKFLOWS` also switch them off). Otherwise run the Codex CLI `$pr-review` from a terminal (not from inside Claude Code — nested-bwrap). Do not substitute a manual `Agent` fan-out of the specialists: that drops the workflow's coverage echo gate and severity normalization, reintroducing exactly the partial-coverage-reported-as-full outcome this gate exists to prevent."
 
-   This check comes first because everything below it — `gh pr view` and `git fetch` under `dangerouslyDisableSandbox`, the diff packet, the reference sentinels — is wasted work on a run that cannot reach the workflow.
+   This check comes first because everything below it — the PR lookup, `git fetch` under `dangerouslyDisableSandbox`, the diff packet, the reference sentinels — is wasted work on a run that cannot reach the workflow.
 
    Second check — **no project-scoped workflow shadows the gate.** The Workflow tool resolves the name `pr-review` by each script's `meta.name`: it registers user scope `~/.claude/workflows/` first, then lets any parseable project-scope `.claude/workflows/` script with the same name override it. A project copy would run in place of this gate, and the render-side `argsContract` check cannot tell them apart. The check matches the fixed string `pr-review` anywhere in any file under those directories. That catches the plain spellings (quoted key, backtick value, any extension, subdirectory, symlinked file), but a name written with string escapes such as `'pr\x2dreview'` or assembled at runtime such as `'pr-' + 'review'` evades it. The check exists to catch an accidentally placed same-name workflow. It is not a defense against a hostile branch under review, which can also steer the specialists through the diff content itself. Run this block verbatim. It is glob-free, starts from the physical path because `git rev-parse --show-toplevel` resolves symlinks while `$PWD` does not, and fails closed when a directory or file cannot be read:
 
@@ -69,9 +69,17 @@ Do not change repository or git state to make a failing precondition pass: no `g
    Sandbox caveat: in repos whose tracked names collide with sandbox baseline denies (e.g. a chezmoi source dir), sandboxed `git status` reports ghost char-special entries (`crw-rw-rw- nobody nogroup 1, 3` under `ls -la`) as untracked. Verify with `ls -la | grep '^c'` and re-run the status check outside the sandbox before trusting a non-empty result.
 
 3. **Base ref resolution** — Determine `$BASE` from one of three sources, in priority order:
-   - (a) **Explicit base** from the user prompt (e.g. `--base develop`, "review against develop"): use it verbatim and skip `gh`. If it matches a full 40-character hexadecimal commit OID (the same shape the workflow's args validation requires), set `$BASE_REF` to it. Otherwise validate it as a branch name (`git check-ref-format --branch "$BASE"`; reject leading `-`/`+`, `:`, or other refspec separators), run `git fetch --quiet origin "refs/heads/$BASE"` (abort on failure), set `$BASE_REF=FETCH_HEAD`, and resolve `$BASE_COMMIT` immediately.
-   - (b) **`--allow-no-pr`** in the prompt: skip `gh`. Run `git fetch --quiet origin` and `git remote set-head origin --auto` (abort if either fails), then `git symbolic-ref --quiet --short refs/remotes/origin/HEAD` (abort if it fails or is empty). Strip `origin/` for `$BASE`, keep the full `origin/<branch>` as `$BASE_REF`, and add a `**Degraded coverage**: no PR base, fell back to default branch` line to the final report.
-   - (c) **Open PR**: run `gh pr view --json baseRefName,baseRefOid --jq '[.baseRefName,.baseRefOid] | @tsv'`. `gh` typically needs `dangerouslyDisableSandbox: true` (macOS Seatbelt / hosts.yml restrictions). If it fails with a real credential error, abort with "Run `gh auth login` and retry." Only an explicit "no pull request found" result is the no-PR case; any other failure aborts loudly. On success: validate the branch name with the same rules as (a), `git fetch --quiet origin "refs/heads/$BASE"` (abort on failure), verify `FETCH_HEAD^{commit}` equals the returned `baseRefOid` exactly (abort with both OIDs if not), then set `$BASE_REF=FETCH_HEAD`.
+   - (a) **Explicit base** from the user prompt (e.g. `--base develop`, "review against develop"): use it verbatim and skip the PR lookup. If it matches a full 40-character hexadecimal commit OID (the same shape the workflow's args validation requires), set `$BASE_REF` to it. Otherwise validate it as a branch name (`git check-ref-format --branch "$BASE"`; reject leading `-`/`+`, `:`, or other refspec separators), run `git fetch --quiet origin "refs/heads/$BASE"` (abort on failure), set `$BASE_REF=FETCH_HEAD`, and resolve `$BASE_COMMIT` immediately.
+   - (b) **`--allow-no-pr`** in the prompt: skip the PR lookup. Run `git fetch --quiet origin` and `git remote set-head origin --auto` (abort if either fails), then `git symbolic-ref --quiet --short refs/remotes/origin/HEAD` (abort if it fails or is empty). Strip `origin/` for `$BASE`, keep the full `origin/<branch>` as `$BASE_REF`, and add a `**Degraded coverage**: no PR base, fell back to default branch` line to the final report.
+   - (c) **Open PR**: record the branch with `git symbolic-ref --quiet --short HEAD` (abort on a detached HEAD), then run `gh-here pr list --head <branch> --state open --json number,baseRefName,baseRefOid,isCrossRepository` as a standalone command (no pipe, `cd`, or substitution). It lists open PRs of the repository this session was started in. Handle the result as follows:
+     - **Exit 0, empty array**: the no-PR case.
+     - **Exit 0, more than one PR**: abort, list the numbers, and ask for an explicit `--base`.
+     - **Exit 0, one PR with `isCrossRepository: true`**: abort. `--head` matches by branch name only, so this can be someone else's fork; ask for an explicit `--base`.
+     - **Exit 0, one PR with `isCrossRepository: false`**: use its `baseRefName` and `baseRefOid`.
+     - **Exit 2 or 3, or `gh-here` not found** (branch name it does not accept, no pinned repository, not deployed): fall back to `gh pr view --json baseRefName,baseRefOid`, which prompts and typically needs `dangerouslyDisableSandbox: true`. Only an explicit "no pull request found" result is the no-PR case.
+     - **Anything else**: abort loudly. For a real credential error, say "Run `gh auth login` and retry."
+
+     On success: validate the branch name with the same rules as (a), `git fetch --quiet origin "refs/heads/$BASE"` (abort on failure), verify `FETCH_HEAD^{commit}` equals the returned `baseRefOid` exactly (abort with both OIDs if not), then set `$BASE_REF=FETCH_HEAD`.
 
    If none of (a)–(c) yields a base, abort with:
    > "No PR found for the current branch and no explicit base provided. Create a draft PR first (so the review pins the PR's base ref), provide an explicit base, or pass `--allow-no-pr` to fall back to the default branch (residual scope-divergence risk acknowledged)."

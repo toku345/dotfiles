@@ -3,5 +3,6 @@
 .local/bin/triple-review
 .local/bin/triple-review-broker-cleanup.mjs
 .local/bin/codex-fugu
+.local/bin/gh-pr-review-comments
 .claude/output-styles/triple-review.md
 .claude/skills/chezmoi-target-resolver/SKILL.md

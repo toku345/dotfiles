@@ -2,10 +2,10 @@
  * pr-review dynamic workflow — Claude-side counterpart of the Codex $pr-review skill.
  *
  * Launched by ~/.claude/skills/pr-review/SKILL.md from the main session, which resolves
- * the base ref (gh is sandbox-blocked inside workflow subagents — sandbox-boundary split,
- * ADR 0029), writes the diff packet, reads review-criteria.md / severity-rules.json, and
- * passes everything in via args. Workflow scripts have no filesystem access, so every
- * input crosses the boundary as data:
+ * the base ref once for all specialists (sandbox-boundary split, ADR 0029), writes the
+ * diff packet, reads review-criteria.md / severity-rules.json, and passes everything in
+ * via args. Workflow scripts have no filesystem access, so every input crosses the
+ * boundary as data:
  *
  *   args = {
  *     base:          base branch name or ref (display only),
