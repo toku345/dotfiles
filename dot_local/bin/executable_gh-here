@@ -35,8 +35,9 @@ usage() {
     '' \
     'Read-only gh for the github.com repository this Claude Code session was' \
     'started in. No other option is accepted. "pr comments" prints the inline' \
-    'review comments, one JSON object per line; no output with exit status 0 means' \
-    'there are none, and a failed later page can leave partial output.' \
+    'review comments, one JSON object per line; no JSON line with exit status 0' \
+    'means there are none (ignore hints that gh prints on stderr), and a failed' \
+    'later page can leave partial output.' \
     '' \
     'Exit status: 2 = invalid arguments, 3 = no repository is pinned for this' \
     'session (use gh itself, which asks for approval), otherwise that of gh.'
