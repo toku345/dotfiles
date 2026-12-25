@@ -9,14 +9,14 @@ setup() {
   LINT="$REPO_ROOT/scripts/hooks/lint-shell-all.sh"
   cd "$BATS_TEST_TMPDIR" || return 1
   mkdir -p .chezmoiscripts dot_local/bin dot_local/lib dot_git-template/hooks \
-    tests/bats/bin .claude/hooks .codex/hooks private_dot_claude/skills private_dot_codex \
+    tests/bats/bin .claude/hooks .codex/hooks private_dot_claude/hooks private_dot_claude/skills private_dot_codex \
     scripts/codex-config scripts/hooks
 }
 
 @test "CI inventory: lint all hook and helper files, including unchanged and shebang-less files" {
   local rel
   for rel in .claude/hooks/check.sh .codex/hooks/check.sh scripts/hooks/check.sh \
-    dot_local/lib/check.sh tests/bats/utils.bash tests/bats/bin/new-stub; do
+    private_dot_claude/hooks/executable_check.sh dot_local/lib/check.sh tests/bats/utils.bash tests/bats/bin/new-stub; do
     printf '# shellcheck shell=bash\nunused_inventory_var=42\n' > "$rel"
     run --separate-stderr "$BASH5_BIN" "$LINT"
     [ "$status" -eq 1 ]

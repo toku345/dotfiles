@@ -35,25 +35,7 @@ EXPECTED_ASK_ENTRIES = {
     "Bash(git clean:*)",
     "Bash(rm:*)",
     "Bash(chezmoi apply:*)",
-    "Bash(gh api:*)",
-    "Bash(gh pr create:*)",
-    "Bash(gh pr edit:*)",
-    "Bash(gh pr merge:*)",
-    "Bash(gh pr close:*)",
-    "Bash(gh pr reopen:*)",
-    "Bash(gh pr comment:*)",
-    "Bash(gh pr review:*)",
-    "Bash(gh pr ready:*)",
-    "Bash(gh pr lock:*)",
-    "Bash(gh pr unlock:*)",
-    "Bash(gh issue create:*)",
-    "Bash(gh issue edit:*)",
-    "Bash(gh issue close:*)",
-    "Bash(gh issue reopen:*)",
-    "Bash(gh issue comment:*)",
-    "Bash(gh issue delete:*)",
-    "Bash(gh issue lock:*)",
-    "Bash(gh issue unlock:*)",
+    "Bash(gh:*)",
 }
 
 EXPECTED_DENY_ENTRIES = {
@@ -66,6 +48,7 @@ EXPECTED_DENY_ENTRIES = {
     "Read(~/.npmrc)",
     "Read(~/.ssh/**)",
     "Read(~/.terraform.d/**)",
+    "Edit(~/.local/state/gh-here/**)",
 }
 
 EXPECTED_FORBIDDEN_ALLOW_ENTRIES = {
@@ -112,6 +95,9 @@ EXPECTED_FORBIDDEN_ALLOW_ENTRIES = {
 }
 
 
+EXPECTED_SANDBOX_EXCLUSIONS = {"gh-here *"}
+
+
 def load_verifier() -> ModuleType:
     spec = importlib.util.spec_from_file_location("verify_claude_update_policy", VERIFY_SCRIPT)
     if spec is None or spec.loader is None:
@@ -127,6 +113,7 @@ def assert_pin_contents(verifier: ModuleType) -> None:
         ("REQUIRED_ASK_ENTRIES", EXPECTED_ASK_ENTRIES),
         ("REQUIRED_DENY_ENTRIES", EXPECTED_DENY_ENTRIES),
         ("FORBIDDEN_ALLOW_ENTRIES", EXPECTED_FORBIDDEN_ALLOW_ENTRIES),
+        ("APPROVED_SANDBOX_EXCLUSIONS", EXPECTED_SANDBOX_EXCLUSIONS),
     ):
         actual = set(getattr(verifier, name))
         missing = sorted(expected - actual)
@@ -579,9 +566,12 @@ def main() -> None:
         )
     )
 
-    # Pin the conservative policy, not merely wildcard syntax: neither old
-    # ineffective bare entries nor blanket/narrow unverified escapes may return.
+    # Pin the exact list, not merely wildcard syntax: neither old ineffective
+    # bare entries nor broader or unreviewed escapes may be added.
+    approved = baseline["sandbox"]["excludedCommands"]
     for excluded in (
+        [], approved + ["gh *"], approved + ["gh pr view *"], approved + ["gh api *"],
+        approved + ["gh pr merge *"],
         ["gh"], ["gh *"], ["gh:*"], ["gh pr view *"],
         ["docker"], ["codex"], ["gh *", "docker"],
         ["*"], [1], "gh *", None,
@@ -590,13 +580,53 @@ def main() -> None:
         data["sandbox"]["excludedCommands"] = excluded
         mutations.append(
             (f"unapproved sandbox exclusions: {excluded!r}", data,
-             "sandbox.excludedCommands must be an empty array")
+             "sandbox.excludedCommands must equal APPROVED_SANDBOX_EXCLUSIONS")
         )
+    for pattern in sorted(EXPECTED_SANDBOX_EXCLUSIONS):
+        data = copy.deepcopy(baseline)
+        data["permissions"]["allow"].remove(f"Bash({pattern.removesuffix(' *')}:*)")
+        mutations.append(
+            (f"sandbox exclusion without its allow entry: {pattern}", data,
+             f'permissions.allow must cover sandbox exclusion "{pattern}"')
+        )
+    for entry in (
+        "Bash(gh:*)", "Bash(gh *)", "Bash(gh)", "Bash(gh*)", "Bash(gh pr view:*)", "Bash(gh search *)",
+        "Bash(gh-pr-review-comments:*)", "Bash(gh-pr-review-comments *)",
+    ):
+        data = copy.deepcopy(baseline)
+        data["permissions"]["allow"].append(entry)
+        mutations.append(
+            (f"unprompted gh read outside gh-here: {entry}", data,
+             f'permissions.allow must not contain "{entry}": use gh-here')
+        )
+
+    hook_message = (
+        "hooks.SessionStart must run $HOME/.claude/hooks/pin-gh-repo.sh once, "
+        'with matcher "startup|resume|clear"'
+    )
+    for name, change in (
+        ("hooks block removed", lambda data: data.pop("hooks")),
+        ("SessionStart removed", lambda data: data["hooks"].pop("SessionStart")),
+        ("SessionStart not an array", lambda data: data["hooks"].update(SessionStart="x")),
+        ("matcher removed", lambda data: data["hooks"]["SessionStart"][0].pop("matcher")),
+        ("matcher widened to compact", lambda data: data["hooks"]["SessionStart"][0].update(
+            matcher="startup|resume|clear|compact")),
+        ("another script", lambda data: data["hooks"]["SessionStart"][0]["hooks"][0].update(
+            command="true")),
+        ("script not run", lambda data: data["hooks"]["SessionStart"][0]["hooks"][0].update(
+            command='true "$HOME/.claude/hooks/pin-gh-repo.sh" || true')),
+        ("hook registered twice", lambda data: data["hooks"]["SessionStart"].append(
+            copy.deepcopy(data["hooks"]["SessionStart"][0]))),
+    ):
+        data = copy.deepcopy(baseline)
+        change(data)
+        mutations.append((f"gh-here pin hook: {name}", data, hook_message))
+
     data = copy.deepcopy(baseline)
     data["sandbox"].pop("excludedCommands")
     mutations.append(
         ("exclusion policy removed", data,
-         "sandbox.excludedCommands must be an empty array")
+         "sandbox.excludedCommands must equal APPROVED_SANDBOX_EXCLUSIONS")
     )
     for sandbox in (None, [], "sandbox"):
         data = copy.deepcopy(baseline)
@@ -731,7 +761,7 @@ def main() -> None:
             text=True, capture_output=True, check=False,
         )
         if result.returncode != 1 or (
-            "ERROR: sandbox.excludedCommands must be an empty array" not in result.stderr
+            "ERROR: sandbox.excludedCommands must equal APPROVED_SANDBOX_EXCLUSIONS" not in result.stderr
         ):
             raise AssertionError(
                 f"CLI sandbox policy test: exit={result.returncode}; "

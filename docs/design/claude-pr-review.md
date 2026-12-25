@@ -16,16 +16,16 @@ See ADR 0029 for the decision and its rationale. In short: company environments 
 
 ## Architecture: sandbox-boundary split
 
-The gate spans the sandbox boundary because a capability PoC proved that workflow subagents cannot run `gh` (sandbox-pinned; `~/.config/gh/hosts.yml: operation not permitted`) while `git` runs cleanly. Base resolution that needs `gh` therefore stays in the main session; the workflow uses only `git`.
+Base resolution needs GitHub and stays in the main session, so that every specialist reviews the same pinned base; the workflow uses only `git`. The split started as a hard limit: in the capability PoC, workflow subagents could not run `gh` (sandbox-pinned; `~/.config/gh/hosts.yml: operation not permitted`). `gh-here` now runs there too ([ADR 0002](../adr/0002-claude-code-sandbox-gh-investigation.md#follow-up-2026-12-22-one-pinned-repository-outside-the-sandbox)), but the workflow does not use it.
 
 ```
-[main Claude session]   gh available; can obtain dangerouslyDisableSandbox
-  preconditions ─ Workflow tool available; clean worktree; base resolution (gh pr view | explicit --base); record HEAD_REF
+[main Claude session]   gh-here available; can obtain dangerouslyDisableSandbox
+  preconditions ─ Workflow tool available; clean worktree; base resolution (gh-here pr list | explicit --base); record HEAD_REF
   diff packet   ─ git diff baseCommit...headRef > $tmp ; packetSha = sha256($tmp)
   Workflow({ args: { base, baseCommit, headRef, packetPath, packetSha } })
         │
         ▼
-[dynamic workflow]   git only — gh is sandbox-blocked here
+[dynamic workflow]   git only — base and diff are already pinned
   Stage 1   parallel() fan-out of applicable specialists (true barrier)
   coverage  each specialist echoes packetSha + scope → JS compares to args.packetSha → throw on mismatch (fail-closed)
   normalize severity (review-criteria + escalation logic) → hasCritical?

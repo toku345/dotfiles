@@ -2,7 +2,7 @@
 
 ## Status
 
-Superseded (2026-10-27). The Decision below rested on the conclusion that `excludedCommands` cannot bypass the `trustd` Mach service restriction. That conclusion most likely came from tests in which the exclusion never matched: `sandbox.excludedCommands` uses the same matching as Bash permission rules (verified on 2.1.310; not re-checked on the older versions the original tests used), the bare entry `gh` matches only `gh` with no arguments, so those `gh <args>` invocations most likely remained sandboxed. With the wildcard entry `gh *`, a standalone `gh` call runs outside the sandbox and TLS to `api.github.com` succeeds without `dangerouslyDisableSandbox`. This is historical probe evidence from [PR #438](https://github.com/toku345/dotfiles/pull/438), not a new probe during integration. The current configuration is recorded in [Re-investigation 2026-10-27](#re-investigation-2026-10-27). The investigation results below remain accurate for `gh` running *inside* the sandbox.
+Superseded (2026-10-27). The Decision below rested on the conclusion that `excludedCommands` cannot bypass the `trustd` Mach service restriction. That conclusion most likely came from tests in which the exclusion never matched: `sandbox.excludedCommands` uses the same matching as Bash permission rules (verified on 2.1.310; not re-checked on the older versions the original tests used), the bare entry `gh` matches only `gh` with no arguments, so those `gh <args>` invocations most likely remained sandboxed. With the wildcard entry `gh *`, a standalone `gh` call runs outside the sandbox and TLS to `api.github.com` succeeds without `dangerouslyDisableSandbox`. This is historical probe evidence from [PR #438](https://github.com/toku345/dotfiles/pull/438), not a new probe during integration. The re-investigation is recorded in [Re-investigation 2026-10-27](#re-investigation-2026-10-27), and the current `excludedCommands` list in [Follow-up 2026-12-22](#follow-up-2026-12-22-one-pinned-repository-outside-the-sandbox). The investigation results below remain accurate for `gh` running *inside* the sandbox.
 
 ## Context (historical)
 
@@ -65,6 +65,8 @@ Reported and verified in [PR #438](https://github.com/toku345/dotfiles/pull/438)
 
 ### Decision
 
+> The empty list is superseded: see [Follow-up 2026-12-22](#follow-up-2026-12-22-one-pinned-repository-outside-the-sandbox). `gh *` stays rejected.
+
 Set `sandbox.excludedCommands` to `[]`: remove the ineffective bare `docker`, `gh`, and `codex` entries without turning them into blanket exclusions.
 
 - Do not adopt `gh *`: it would automatically put writes, extensions, and other arbitrary `gh` invocations outside the filesystem/network sandbox. Prior retries do not establish that every future invocation has equivalent exposure.
@@ -102,6 +104,8 @@ After adding the new entries (Linux, overlaid with `--settings`), retries of `gh
 The prompts in the Issue most likely came from reads without an allow entry.
 
 ### Decision
+
+> Superseded, both the allow entries and the empty exclusion list: see [Follow-up 2026-12-22](#follow-up-2026-12-22-one-pinned-repository-outside-the-sandbox).
 
 Add `gh pr checks`, `gh pr status`, `gh repo view` and `gh run list` to `permissions.allow`. Keep `sandbox.excludedCommands` at `[]`.
 
@@ -141,6 +145,8 @@ Keep in user-global `permissions.allow` only the read-only `gh` entries, which n
 
 ## Follow-up 2026-12-16: read-only wrapper for inline review comments
 
+> The wrapper is superseded by `gh-here pr comments`: see [Follow-up 2026-12-22](#follow-up-2026-12-22-one-pinned-repository-outside-the-sandbox). The conditions for allow-listing a wrapper still hold, except that `gh-here` takes the repository from the session's record and validates a fixed set of options instead of accepting none.
+
 ### Context
 
 Inline pull request review comments (comments attached to a line) are not available from `gh pr view`: its `comments` field holds conversation comments and `reviews` holds review bodies. The upstream requests ([cli/cli#359](https://github.com/cli/cli/issues/359), [cli/cli#11477](https://github.com/cli/cli/issues/11477)) are open and not on the roadmap. Reading them needs `gh api`, and `Bash(gh api:*)` is a required `permissions.ask` entry, so every read prompts. Removing that ask entry would also stop prompting for `gh api -X POST` and similar writes, and would let `gh api` bypass the asks on `gh pr comment`, `gh pr merge` and the other listed writes.
@@ -168,6 +174,51 @@ A wrapper that forwards arguments to `gh api` must not be allow-listed: it would
 - GitHub Enterprise Server hosts are out of scope because the host is fixed.
 - Thread state (resolved, outdated) is only available from GraphQL and is not returned. Reading it still goes through `gh api graphql` and its prompt.
 - The verifier checks `permissions.allow` against a forbidden list, not an exact list, so it does not stop a later, looser wrapper from being added. The conditions above are enforced by review.
+
+## Follow-up 2026-12-22: one pinned repository outside the sandbox
+
+### Context
+
+The 2026-11-02 decision accepted one failing sandboxed attempt before every allow-listed `gh` read. In daily use that friction turned out not to be worth it. Claude Code's [sandbox troubleshooting docs](https://code.claude.com/docs/en/sandbox-troubleshooting.md#go-based-clis-fail-tls-verification-on-macos) recommend adding a pattern such as `gh *` to `sandbox.excludedCommands` when `gh` fails TLS verification on macOS, and the [setup docs](https://code.claude.com/docs/en/sandbox-setup.md) advise keeping each pattern as narrow as the program allows.
+
+No pattern of raw `gh` is narrow enough. `gh` takes the repository from `-R` or a URL, so every allow-listed read reaches every repository the token can read, private ones included, without a prompt. Excluding those reads extends this to workflow subagents, which work on content the session did not write. An instruction hidden in such content could then have a private repository read. Narrowing the token instead (a fine-grained personal access token per repository) is not available on every machine this configuration is used on.
+
+### Decision
+
+Allow and exclude exactly one command, `gh-here` (`dot_local/bin/executable_gh-here`), and put all of raw `gh` behind one ask rule, `Bash(gh:*)`.
+
+- **The repository is pinned at session start.** A SessionStart hook (`private_dot_claude/hooks/executable_pin-gh-repo.sh`) resolves `origin` of the project directory and writes it to `~/.local/state/gh-here/sessions/<session id>`. `gh-here` reads only that record. It ignores the working directory and git, because the session can change both. No repository has to be registered by hand.
+- **It fails closed.** The environment carries only the session id. If the hook did not run, or the directory has no single github.com `origin`, there is no record and `gh-here` exits with status 3. A value injected through a project's `env` setting is overwritten by the hook, and without the hook it does not name a record.
+- **A resumed session keeps its record.** Only `startup` and `clear` resolve the repository. By the time of a resume the session could have changed `.git`.
+- **The record is closed on both sides.** Sandboxed commands cannot write `~/.local/state`. The file tools are not sandboxed, so `permissions.deny` has `Edit(~/.local/state/gh-here/**)`.
+- **Arguments are an allow list.** `pr view|diff|checks|comments`, `pr list`, `issue view|list` and `run list` accept a number and a few options whose values match a strict pattern. `--repo`, URLs, `--web`, `--jq`, `--template` and `--search` are rejected. `gh-here pr comments N` replaces `gh-pr-review-comments` and keeps its fixed request and filter.
+- `tests/codex/verify_claude_update_policy.py` pins the exact exclusion list, the allow, ask and deny entries, and the hook registration, and rejects any raw `gh` pattern in `permissions.allow`.
+
+### Alternatives not adopted
+
+- **Exclude the allow-listed raw `gh` reads**: no first failure either, but every readable repository stays reachable without a prompt, now also from workflow subagents.
+- **A hook that inspects each `gh` command**: the reads would still need allow entries, so with hooks disabled only the allow entries remain. Here a missing hook leaves `gh-here` unusable.
+- **A hand-maintained map from directory to repository**: every new checkout needs an entry, and private repository names would have to live in a configuration file.
+- **Resolve the repository from the working directory on every call**: a session can create a nested repository with any `origin` and change into it.
+- **Mask the token** (`sandbox.credentials.files` with `"mode": "mask"`): the [settings reference](https://code.claude.com/docs/en/settings-reference.md#sandbox-credentials-files) says macOS makes the file unreadable instead, and substitution needs the experimental TLS termination.
+
+### Findings
+
+Measured on Claude Code 2.1.354 / macOS with headless `claude -p`, using these settings without the user settings:
+
+- `gh-here` succeeded on the first attempt without a prompt in the main session, in an Agent subagent and in a workflow subagent, and still did after a compaction and after `/clear`. After a resume it kept the first repository although `origin` had changed. Raw `gh pr view` was stopped in all three.
+- A call with another session's id (`GH_HERE_SESSION=… gh-here …`, through `env`, or after `export`) does not match the exclusion. It asked for approval in manual mode, and in auto mode it ran inside the sandbox and failed there.
+- Sandboxed commands could not write the record, nor move, replace or delete `.git` of the session's checkout, in a main checkout as well as in a linked worktree. They could not create `.git` in the start directory either, both outside git and in a subdirectory of a checkout.
+- In auto mode the Write tool could overwrite both the record and the `.git` file of a worktree. With the deny rule, writes to the record were refused from the Write tool, from a Bash redirection, and from the same redirection with `dangerouslyDisableSandbox`, while the hook kept working.
+
+### Accepted trade-offs
+
+- **Raw `gh` always asks**, reads included (`gh search`, `gh run view`, `gh repo view`, `gh auth status`). Headless sessions are refused.
+- **Another repository needs its own session.** An `origin` that is a fork does not reach the upstream's pull requests, and an SSH host alias is not resolved. Raw `gh` with its prompt covers these cases.
+- **The auto-mode classifier can still be wrong.** It let through an unsandboxed retry of `bash -c 'gh …'`, which no permission pattern for `gh` matches. An unsandboxed retry of `gh-here` with another session's id is the same kind of case, because the ids are readable. An approved write to `.git` can change `origin`, which the next new or cleared session then pins.
+- A pipe, `cd`, a redirection or a substitution can keep the call sandboxed, where it fails.
+- The hook runs once per session start. Sessions that were open before the hook was deployed have to be started again.
+- **Not measured on Linux.** The protection of `.git` and of the record is Claude Code behavior that can change between versions.
 
 ## TODO
 

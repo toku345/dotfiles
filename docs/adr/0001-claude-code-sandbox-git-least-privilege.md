@@ -78,7 +78,7 @@ See [Issue #212](https://github.com/toku345/dotfiles/issues/212) / [PR #216](htt
 
 ## Decision
 
-Remove `git` from `excludedCommands` and grant minimal sandbox permissions. The current baseline has no command exclusions (see [ADR 0002](0002-claude-code-sandbox-gh-investigation.md)); `gh`, `docker`, and `codex` start inside the sandbox, with ordinary permission-controlled retries available as needed.
+Remove `git` from `excludedCommands` and grant minimal sandbox permissions. The current baseline excludes only `gh-here`, a read-only wrapper pinned to the session's repository (see [ADR 0002](0002-claude-code-sandbox-gh-investigation.md#follow-up-2026-12-22-one-pinned-repository-outside-the-sandbox)); `gh` itself, `docker`, and `codex` start inside the sandbox, with ordinary permission-controlled retries available as needed.
 
 ```json
 {

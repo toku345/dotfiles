@@ -26,7 +26,10 @@ DEFAULT_SETTINGS = REPO_ROOT / "private_dot_claude" / "settings.json"
 # main (ADR 0036); "Bash(chezmoi apply:*)" is the two-layer gate ADR 0014
 # depends on. "Bash(git clean:*)" closes the rm / reset / clean line of the
 # pre-flight list, the last of those three that had steering but no ask rule
-# (Issue #343). Required subset, not an exact list: adding entries is fine.
+# (Issue #343). "Bash(gh:*)" covers every gh call, reads included: gh takes -R
+# and URLs, so an unprompted read could reach any repository the token can read.
+# gh-here is the unprompted path (ADR 0002 "Follow-up 2026-12-22").
+# Required subset, not an exact list: adding entries is fine.
 # Atlassian entries pin the intended policy; these source checks do not prove
 # connector name resolution or a live approval UI. See docs/agent-permissions.md.
 REQUIRED_ASK_ENTRIES = (
@@ -39,25 +42,7 @@ REQUIRED_ASK_ENTRIES = (
     "Bash(git clean:*)",
     "Bash(rm:*)",
     "Bash(chezmoi apply:*)",
-    "Bash(gh api:*)",
-    "Bash(gh pr create:*)",
-    "Bash(gh pr edit:*)",
-    "Bash(gh pr merge:*)",
-    "Bash(gh pr close:*)",
-    "Bash(gh pr reopen:*)",
-    "Bash(gh pr comment:*)",
-    "Bash(gh pr review:*)",
-    "Bash(gh pr ready:*)",
-    "Bash(gh pr lock:*)",
-    "Bash(gh pr unlock:*)",
-    "Bash(gh issue create:*)",
-    "Bash(gh issue edit:*)",
-    "Bash(gh issue close:*)",
-    "Bash(gh issue reopen:*)",
-    "Bash(gh issue comment:*)",
-    "Bash(gh issue delete:*)",
-    "Bash(gh issue lock:*)",
-    "Bash(gh issue unlock:*)",
+    "Bash(gh:*)",
 )
 
 # Read deny rules block Claude's built-in file tools and the Bash file commands
@@ -77,6 +62,9 @@ REQUIRED_DENY_ENTRIES = (
     "Read(~/.npmrc)",
     "Read(~/.ssh/**)",
     "Read(~/.terraform.d/**)",
+    # Not a credential: the records that decide which repository gh-here reads.
+    # The sandbox stops Bash only, so this rule is what stops the file tools.
+    "Edit(~/.local/state/gh-here/**)",
 )
 
 # ADR 0036 removed this narrow allow rule so the full command, including its
@@ -129,6 +117,19 @@ FORBIDDEN_ALLOW_ENTRIES = (
     "Bash(git blame:*)",
     "Bash(git blame *)",
 )
+
+# The only command that may start outside the OS sandbox. It reads only the
+# repository its SessionStart hook pinned; raw gh patterns would also reach other
+# repositories, from subagents too. See ADR 0002 "Follow-up 2026-12-22".
+APPROVED_SANDBOX_EXCLUSIONS = ("gh-here *",)
+
+# Raw gh, and the wrapper gh-here replaced, which took any OWNER/REPO.
+FORBIDDEN_ALLOW_COMMANDS = ("gh", "gh-pr-review-comments")
+
+# gh-here refuses to run without the record this hook writes. "compact" stays out
+# of the matcher: the pinned id survives a compaction, so nothing has to run.
+GH_HERE_HOOK_SCRIPT = "$HOME/.claude/hooks/pin-gh-repo.sh"
+GH_HERE_HOOK_MATCHER = "startup|resume|clear"
 
 # Structural invariants for path rules in permissions.deny (Issue #303).
 #
@@ -443,6 +444,21 @@ def validate_permission_gates(data: object) -> list[str]:
         for entry in FORBIDDEN_ALLOW_ENTRIES:
             if entry in allow:
                 failures.append(f'permissions.allow must not contain "{entry}"')
+        for entry in allow:
+            if isinstance(entry, str) and any(
+                re.match(rf"Bash\({re.escape(command)}(?:[\s:*)]|$)", entry)
+                for command in FORBIDDEN_ALLOW_COMMANDS
+            ):
+                failures.append(
+                    f'permissions.allow must not contain "{entry}": use gh-here'
+                )
+        # An exclusion without its allow entry would prompt outside the sandbox.
+        for pattern in APPROVED_SANDBOX_EXCLUSIONS:
+            command = pattern.removesuffix(" *")
+            if f"Bash({command}:*)" not in allow and f"Bash({command} *)" not in allow:
+                failures.append(
+                    f'permissions.allow must cover sandbox exclusion "{pattern}"'
+                )
 
     # Keep bypassPermissions out of the baseline: it skips normal permission
     # checks even though some explicit prompts can survive in current versions.
@@ -452,17 +468,38 @@ def validate_permission_gates(data: object) -> list[str]:
     if permissions.get("defaultMode") == "bypassPermissions":
         failures.append('permissions.defaultMode must not be "bypassPermissions"')
 
-    # No permanent sandbox exclusions are approved in the integrated policy.
-    # Bare names do not cover arguments (verified upstream on 2.1.310), while
-    # wildcard exclusions remove filesystem/network containment. Pin [] rather
-    # than suggest that adding a wildcard makes an exclusion safe (ADR 0002).
+    # An exclusion removes filesystem/network containment, so pin the exact list:
+    # adding or dropping an entry must also change this file and its negative test.
     sandbox = data.get("sandbox")
     if not isinstance(sandbox, dict):
         failures.append("sandbox must be an object")
-    elif sandbox.get("excludedCommands") != []:
-        failures.append("sandbox.excludedCommands must be an empty array")
+    elif sandbox.get("excludedCommands") != list(APPROVED_SANDBOX_EXCLUSIONS):
+        failures.append("sandbox.excludedCommands must equal APPROVED_SANDBOX_EXCLUSIONS")
+
+    failures.extend(gh_here_hook_failures(data))
 
     return failures
+
+
+def gh_here_hook_failures(data: dict) -> list[str]:
+    hooks = data.get("hooks")
+    groups = hooks.get("SessionStart") if isinstance(hooks, dict) else None
+    matchers = [
+        group.get("matcher")
+        for group in (groups if isinstance(groups, list) else [])
+        if isinstance(group, dict) and isinstance(group.get("hooks"), list)
+        for hook in group["hooks"]
+        if isinstance(hook, dict)
+        and hook.get("type") == "command"
+        and isinstance(hook.get("command"), str)
+        and hook["command"].endswith(f'"{GH_HERE_HOOK_SCRIPT}"')
+    ]
+    if matchers != [GH_HERE_HOOK_MATCHER]:
+        return [
+            f"hooks.SessionStart must run {GH_HERE_HOOK_SCRIPT} once, "
+            f'with matcher "{GH_HERE_HOOK_MATCHER}"'
+        ]
+    return []
 
 
 def parse_settings_path(argv: list[str]) -> pathlib.Path:

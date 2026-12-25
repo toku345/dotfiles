@@ -7,16 +7,7 @@
   },
   "permissions": {
     "allow": [
-      "Bash(gh issue list:*)",
-      "Bash(gh issue view:*)",
-      "Bash(gh pr diff:*)",
-      "Bash(gh pr list:*)",
-      "Bash(gh pr view:*)",
-      "Bash(gh pr checks:*)",
-      "Bash(gh pr status:*)",
-      "Bash(gh repo view:*)",
-      "Bash(gh run list:*)",
-      "Bash(gh-pr-review-comments:*)",
+      "Bash(gh-here:*)",
       "Bash(npm list:*)",
       "WebFetch(domain:api.anthropic.com)",
       "WebFetch(domain:api.github.com)",
@@ -33,7 +24,6 @@
       "WebFetch(domain:docs.python.org)",
       "WebFetch(domain:nodejs.org)",
       "WebFetch(domain:developer.mozilla.org)",
-      "Bash(gh search:*)",
       "WebFetch(domain:docs.github.com)"
     ],
     "deny": [
@@ -42,6 +32,7 @@
       "Edit(~/.aws/**)",
       "Edit(~/.config/gcloud/**)",
       "Edit(~/.config/gh/hosts.yml)",
+      "Edit(~/.local/state/gh-here/**)",
       "Edit(~/.docker/config.json)",
       "Edit(~/.kube/config)",
       "Edit(~/.netrc)",
@@ -62,25 +53,7 @@
       "Bash(chmod +x:*)",
       "Bash(claude config:*)",
       "Bash(curl:*)",
-      "Bash(gh api:*)",
-      "Bash(gh pr create:*)",
-      "Bash(gh pr edit:*)",
-      "Bash(gh pr merge:*)",
-      "Bash(gh pr close:*)",
-      "Bash(gh pr reopen:*)",
-      "Bash(gh pr comment:*)",
-      "Bash(gh pr review:*)",
-      "Bash(gh pr ready:*)",
-      "Bash(gh pr lock:*)",
-      "Bash(gh pr unlock:*)",
-      "Bash(gh issue create:*)",
-      "Bash(gh issue edit:*)",
-      "Bash(gh issue close:*)",
-      "Bash(gh issue reopen:*)",
-      "Bash(gh issue comment:*)",
-      "Bash(gh issue delete:*)",
-      "Bash(gh issue lock:*)",
-      "Bash(gh issue unlock:*)",
+      "Bash(gh:*)",
       "Bash(git branch -d:*)",
       "Bash(git branch -D:*)",
       "Bash(git branch -m:*)",
@@ -105,6 +78,20 @@
       "mcp__claude_ai_Atlassian_Rovo__addCommentToJiraIssue"
     ],
     "defaultMode": "auto"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PATH=\"/opt/homebrew/opt/bash/bin:/usr/local/opt/bash/bin:/home/linuxbrew/.linuxbrew/opt/bash/bin:$PATH\" \"$HOME/.claude/hooks/pin-gh-repo.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   },
   "statusLine": {
     "type": "command",
@@ -147,7 +134,9 @@
       ]
     },
     "enableWeakerNestedSandbox": true,
-    "excludedCommands": []
+    "excludedCommands": [
+      "gh-here *"
+    ]
   },
   "alwaysThinkingEnabled": true,
   "effortLevel": "high",

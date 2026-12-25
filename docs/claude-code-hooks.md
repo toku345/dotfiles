@@ -6,6 +6,7 @@
 
 - **runtime の入口**: `.claude/hooks/` と `.codex/hooks/` に置き、Stop の共通処理は `scripts/hooks/verify-on-stop-common.sh` に置く (プロジェクト共有 asset)
 - **配線**: 検証ループ用の hook (verify-on-stop / fish-syntax-check) は `.claude/settings.local.json` (gitignored / machine-local) で行う。hook 実行は machine-specific 依存 (bats / shellcheck / fish) を持つため local 限定とする。共有配線への移行は #542 で扱う
+- **user-global の hook**: `~/.claude/hooks/pin-gh-repo.sh` (SessionStart) は、この文書の検証ループとは別で、`private_dot_claude/settings.json` で全プロジェクトに配線する。`gh-here` が読む repo を開始時に固定する。詳細は [ADR 0002](adr/0002-claude-code-sandbox-gh-investigation.md)
 - **例外**: [co-dev 引き渡し検査](#co-dev-引き渡し検査) だけは `.claude/settings.json` (git 管理) で共有配線し、本体も `scripts/hooks/` ではなく各 runtime の `hooks/` に置く
 
 各スクリプトは対象ツール (bats / shellcheck / fish) が未インストールの環境では no-op で抜けるため、複数マシンで安全に共有できる。

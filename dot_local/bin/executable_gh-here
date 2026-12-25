@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# gh-here: read pull requests, issues and runs of this session's repository.
+#
+# This command is allow-listed in Claude Code's user-global permissions and
+# excluded from its sandbox, so a call runs with the gh token, without a prompt
+# and without auto-mode classifier review. It must stay read-only and must reach
+# one repository only: the one the SessionStart hook (pin-gh-repo.sh) recorded.
+# The working directory and git are deliberately ignored, because the session
+# can change both. Every argument is matched against an allow list; never
+# forward an unchecked argument to gh.
+# See docs/adr/0002-claude-code-sandbox-gh-investigation.md "Follow-up 2026-12-22".
+set -euo pipefail
+
+readonly PROGRAM_NAME="gh-here"
+readonly GH_HOSTNAME="github.com"
+# Fixed on purpose, same as in pin-gh-repo.sh.
+readonly RECORD_DIR="$HOME/.local/state/gh-here/sessions"
+readonly EXIT_USAGE=2
+readonly EXIT_NO_REPO=3
+# `tojson` keeps one comment per line even when gh would pretty-print for a TTY.
+readonly JQ_FILTER='.[] | {id, in_reply_to_id, pull_request_review_id, user: .user.login, path, line, original_line, created_at, html_url, diff_hunk, body} | tojson'
+
+usage() {
+  # printf is a builtin: printing help must not start a PATH-resolved program.
+  printf '%s\n' \
+    'Usage: gh-here pr view N [--json FIELDS] [--comments]' \
+    '       gh-here pr diff N' \
+    '       gh-here pr checks N [--json FIELDS] [--watch]' \
+    '       gh-here pr comments N' \
+    '       gh-here pr list [--json FIELDS] [--state STATE] [--limit N] [--head BRANCH]' \
+    '       gh-here issue view N [--json FIELDS] [--comments]' \
+    '       gh-here issue list [--json FIELDS] [--state STATE] [--limit N]' \
+    '       gh-here run list [--json FIELDS] [--limit N]' \
+    '' \
+    'Read-only gh for the github.com repository this Claude Code session was' \
+    'started in. No other option is accepted. "pr comments" prints the inline' \
+    'review comments, one JSON object per line; no output with exit status 0 means' \
+    'there are none, and a failed later page can leave partial output.' \
+    '' \
+    'Exit status: 2 = invalid arguments, 3 = no repository is pinned for this' \
+    'session (use gh itself, which asks for approval), otherwise that of gh.'
+}
+
+error() {
+  printf '%s: %s\n' "$PROGRAM_NAME" "$1" >&2
+}
+
+resolve_executable() {
+  local name="$1"
+  local resolved
+
+  if ! resolved="$(type -P "$name")" || [[ -z "$resolved" ]]; then
+    error "required command not found on PATH: $name"
+    return 127
+  fi
+
+  printf '%s\n' "$resolved"
+}
+
+# Set COMMAND, NUMBER and OPTIONS from the arguments, or return EXIT_USAGE.
+parse_args() {
+  # Bracket ranges follow LC_COLLATE; pin the C locale so they stay ASCII-only.
+  # `local` restores the caller's value on return, so gh's locale is unchanged.
+  local LC_ALL=C
+  local seen=" " option value
+
+  COMMAND="${1-} ${2-}"
+  NUMBER=""
+  OPTIONS=()
+  case "$COMMAND" in
+    "pr view" | "pr diff" | "pr checks" | "pr comments" | "issue view")
+      if [[ ! "${3-}" =~ ^[1-9][0-9]*$ ]]; then
+        error "'$COMMAND' needs a number: ${3-}"
+        return "$EXIT_USAGE"
+      fi
+      NUMBER="$3"
+      shift 3
+      ;;
+    "pr list" | "issue list" | "run list")
+      shift 2
+      ;;
+    *)
+      error "unsupported command: $COMMAND"
+      return "$EXIT_USAGE"
+      ;;
+  esac
+
+  while (( $# > 0 )); do
+    option="$1"
+    if [[ "$seen" == *" $option "* ]]; then
+      error "option given twice: $option"
+      return "$EXIT_USAGE"
+    fi
+
+    case "$COMMAND $option" in
+      "pr view --comments" | "issue view --comments" | "pr checks --watch")
+        OPTIONS+=("$option")
+        seen+="$option "
+        shift
+        continue
+        ;;
+      "pr view --json" | "pr checks --json" | "pr list --json" | "issue view --json" | "issue list --json" | "run list --json")
+        value='^[A-Za-z]+(,[A-Za-z]+)*$'
+        ;;
+      "pr list --state")
+        value='^(open|closed|merged|all)$'
+        ;;
+      "issue list --state")
+        value='^(open|closed|all)$'
+        ;;
+      "pr list --limit" | "issue list --limit" | "run list --limit")
+        value='^[1-9][0-9]{0,2}$'
+        ;;
+      "pr list --head")
+        value='^[A-Za-z0-9_][A-Za-z0-9_./+@#=-]*$'
+        ;;
+      *)
+        error "unsupported argument for '$COMMAND': $option"
+        return "$EXIT_USAGE"
+        ;;
+    esac
+
+    if [[ ! "${2-}" =~ $value ]]; then
+      error "invalid value for $option: ${2-}"
+      return "$EXIT_USAGE"
+    fi
+    # One argument, so gh cannot read the value as another option.
+    OPTIONS+=("$option=$2")
+    seen+="$option "
+    shift 2
+  done
+}
+
+# Set REPO from the record of this session, or return EXIT_NO_REPO.
+load_repo() {
+  local LC_ALL=C
+  local session_id="${GH_HERE_SESSION-}" record
+
+  if [[ ! "$session_id" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
+    error "no repository is pinned: the SessionStart hook did not run in this session"
+    return "$EXIT_NO_REPO"
+  fi
+  record="$RECORD_DIR/$session_id"
+  if [[ ! -f "$record" || ! -r "$record" ]]; then
+    error "no repository is pinned: the session was not started in a checkout with a github.com origin"
+    return "$EXIT_NO_REPO"
+  fi
+  REPO="$(<"$record")"
+  if [[ ! "$REPO" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ || "${REPO#*/}" == . || "${REPO#*/}" == .. ]]; then
+    error "malformed record: $record"
+    return "$EXIT_NO_REPO"
+  fi
+}
+
+main() {
+  local COMMAND NUMBER REPO gh_bin
+  local -a OPTIONS command
+
+  if (( $# == 1 )); then
+    case "$1" in
+      -h | --help)
+        usage
+        return 0
+        ;;
+    esac
+  fi
+
+  parse_args "$@" || return $?
+  load_repo || return $?
+  gh_bin="$(resolve_executable gh)" || return $?
+
+  # A pager is an arbitrary external program; keep gh from starting one.
+  export GH_PAGER=cat
+  unset GH_FORCE_TTY GH_HOST GH_REPO
+
+  if [[ "$COMMAND" == "pr comments" ]]; then
+    exec "$gh_bin" api \
+      --hostname "$GH_HOSTNAME" \
+      --method GET \
+      --paginate \
+      --jq "$JQ_FILTER" \
+      "repos/$REPO/pulls/$NUMBER/comments?per_page=100"
+  fi
+
+  command=("${COMMAND% *}" "${COMMAND#* }")
+  [[ -z "$NUMBER" ]] || command+=("$NUMBER")
+  exec "$gh_bin" "${command[@]}" --repo "$GH_HOSTNAME/$REPO" ${OPTIONS[@]+"${OPTIONS[@]}"}
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi
