@@ -1,0 +1,80 @@
+name: Mise update notification
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "公開 Issue を作成・更新する（オフならプレビューのみ）"
+        type: boolean
+        required: true
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: mise-update-notify
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.repository == 'toku345/dotfiles' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      candidates: ${{ steps.collect.outputs.candidates }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify mise binary
+        env:
+          VERSION: "2026.12.5"
+          SHA256: "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624"
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL "https://github.com/jdx/mise/releases/download/v$VERSION/mise-v$VERSION-linux-x64" -o mise
+          echo "$SHA256  mise" | sha256sum --check -
+          chmod +x mise
+      - name: Collect version changes
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/mise_notify.py collect
+
+  preview:
+    needs: collect
+    if: inputs.publish == false && github.repository == 'toku345/dotfiles' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Preview issue changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATES: ${{ needs.collect.outputs.candidates }}
+        run: python3 scripts/mise_notify.py preview
+
+  notify:
+    needs: collect
+    if: inputs.publish && github.repository == 'toku345/dotfiles' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish issue changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATES: ${{ needs.collect.outputs.candidates }}
+        run: python3 scripts/mise_notify.py publish
