@@ -262,7 +262,7 @@ If you believe a gitleaks result is a false positive, prefer removing or rewriti
 
 ### Workflow dependency lockfile
 
-All four workflows, including the reusable secret scanner and the lockfile verifier itself, are onboarded to `.github/workflows/actions.lock`. Existing full commit SHA references remain unchanged. The lockfile also records source repository identities and can cover transitive action calls; the four current actions are Node actions with no nested action calls.
+All five workflows, including the reusable secret scanner and the lockfile verifier itself, are onboarded to `.github/workflows/actions.lock`. Existing full commit SHA references remain unchanged. The lockfile also records source repository identities and can cover transitive action calls; the four current actions are Node actions with no nested action calls.
 
 Use `gh-actions-lock` v0.2.0 to regenerate and verify the lockfile from the repository root:
 
@@ -513,6 +513,14 @@ Committed so routine OS-package and runtime updates are deliberate, not implicit
 The reviewed Homebrew helpers can discover and remember smoke commands. Automatic selection is bound to the named installation rather than an arbitrary same-name executable on PATH, and that binding is rechecked after upgrade. Manual checks remain user-selected commands. Pre-update probes run without stdin, with a ten-second deadline and one-second termination grace for their process group; successful probes are remembered even if the upgrade is subsequently declined or blocked. Per-package settings are local, private JSON files; writes reread the current file under a per-package lock and replace only the requested field. See the [helper runbook](homebrew-update.md) for settings and recovery.
 
 **Homebrew updates** use the standard [runbook](homebrew-update.md#通常更新) with the managed checksum and Bottle attestation settings and a separate review of the update scope. The existing helpers are optional when extra release, dependency, or post-upgrade checks are useful. The runbook lists the checks and scope of each helper.
+
+### mise 更新候補の通知
+
+[通知 workflow](../.github/workflows/mise-update-notify.yml) は本家 main の手動起動に限定する。収集は contents の読み取りのみ。プレビューは別 runner で contents・issues の読み取りのみ。公開時だけ別の runner に issues の書き込み権限を付ける。この権限はリポジトリの他の Issue にも及ぶため、投稿者と専用マーカーを照合し、既存の管理対象が曖昧なら停止する。公開する候補は通知側でも main の設定・lock と照合する。個人の token や追加の secrets は使わない。
+
+収集時には Python・Ruby の補助スクリプトを外部から取得・実行し、読み取り用の GH_TOKEN が子プロセスにも渡る。収集結果は信頼せず、プレビューと公開の各 runner で実行回、SHA、期限、全対象の過不足、版と日時を再検証する。上流の応答や収集結果の真正性を証明するものではない。
+
+mise 本体は actions.lock の対象外なので [運用手順](mise.md#更新候補の通知) に従って SHA-256 を固定する。通知はリリースの安全性や実際の公開から 48 時間経過したことを保証しない。
 
 ### mise update controls
 
