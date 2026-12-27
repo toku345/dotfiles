@@ -13,6 +13,30 @@
 
 `bats tests/bats/test_mise_policy.bats` は、必須設定、exact version の不在、全 platform の lock、config と lock の request の一致、ランタイム以外のツールの `provenance`、shell の切り替え条件、`JAVA_HOME` hook、fish での Homebrew の自動 `mise activate` の停止を検査します。
 
+## 更新候補の通知
+
+[ADR 0044](adr/0044-mise-update-notifications.md) に基づき、mise の公開日情報から選んだ更新候補を公開 Issue にまとめる。対象は global の全ツール。通知を受けたら dotfiles で Codex の `$tool-update` または Claude Code の `/tool-update` を実行し、最新の候補と実際の公開日時を確認する。更新や見送りの判断を終えたら自分で Issue を閉じる。
+
+1. main 反映後、Actions → Mise update notification → Run workflow で main を選ぶ。まず公開チェックをオフにして Summary で所要時間、全ツールの現在版と選出版、投稿予定を確認する。初回は Ubuntu x64 で全14件の照合が成功し、ローカル調査で比較できなかった Ruby と Biome の選出版も確認できるまで公開しない。
+2. 公開に合意したらチェックをオンにして Run workflow から main で新しく実行する。毎回収集し直すので候補は変わり得る。候補があるときに Issue、担当者 toku345、通知の受信、同じ候補で新しく実行しても投稿されないことを確認する。
+3. 現在は手動起動のみ。通知検証後、別途合意して別 PR で毎週月曜 9:17 JST（UTC の cron は `17 0 * * 1`）を追加する。その際は schedule でも公開ジョブが動くように手動入力の判定を変更し、プレビューを手動起動に限定する。
+
+開いている通知 Issue は、候補の増減や版の変更時だけコメントと本文を更新する。候補がなくなっても自動では閉じない。本文更新に失敗したまま閉じた場合は、本文に未反映の最新の bot 通知コメントを直近の通知として扱う。閉じた後は直近の通知にないツール・旧版・新版の組が現れた場合だけ新規作成する。一部を更新し、残りを見送って閉じた場合は残りだけで再通知しない。本文は自動更新専用。メモは Issue コメントに残し、本文や bot のコメントは編集しない。自動更新欄の外に既存のメモがあれば処理を停止する。メモをコメントに移してから本文の追記を取り除く。本文の最終確認と更新は別々の操作なので、その間に本文に書いた内容は上書きされ得る。
+
+### 通知候補の判定
+
+実行ごとに空のキャッシュを使い、ツールごとに [mise ls-remote](https://mise.jdx.dev/cli/ls-remote.html)（JSON・strict metadata）と [mise latest](https://mise.jdx.dev/cli/latest.html) を順に実行する。両方とも versions host を無効にし、48時間の設定で取得する。要求に合う最高安定版を数値順に選び、latest と一致し、lock より新しい場合だけ日時を確認する。未対応の版形式は一覧から除外し件数を Summary に表示する。同じキャッシュを使うため、両方で同じ版が欠落すると検出できない。
+
+時差付きの日時は UTC に変換する。日付だけなら翌日正午 UTC、時差なしの日時なら UTC と仮定して12時間後を判定に使う。収集開始時点でそこから48時間を超えていない候補が1件でもあれば、その回は失敗として通知全体を保留する。Summary にある再実行の目安（JST・UTC）を過ぎてから Actions の Run workflow で main を選び、新しく実行する。新しい版の追加により目安は変わり得る。この補正でも[実際の公開日時とのずれ](#cooldown-の制約)は残る。
+
+### 通知の停止と復旧
+
+- 停止は Actions でこの workflow の Disable workflow を選ぶ。再開は Enable workflow の後に手動プレビューする。定期化後は [60 日間活動がない公開リポジトリでの自動停止](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)にも注意する。cron の最終変更者が Actions の失敗通知を受け取れることを確認し、通知が途絶えたら実行履歴の最終成功日時を確認する。
+- 収集は各コマンド60秒、全体300秒まで。収集結果は同じ実行回で開始から1時間未満のみ有効。[Re-run all jobs でも元の SHA が使われる](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)ため、再試行は Actions の Run workflow から main で新しく実行する。選出版が固定版より古い場合は緊急更新後の待機期間や上流での削除を確認する。
+- 認証・取得エラー、警告、候補データの不整合では公開しない。原因を解消して Run workflow から main で新しく実行する。管理対象が複数なら履歴を確認して不要なものを手動で閉じる。比較情報が壊れている場合は編集履歴から復元する。
+- コメント投稿後に本文更新が失敗したら、直近の bot コメントを確認し、Run workflow から main で新しくプレビューする。再収集した候補が投稿済みの内容と同じなら公開時に本文だけを更新する。違う場合は、元の候補に戻った場合も含めて訂正コメントを投稿し、本文を更新する。
+- 四半期ごと、および lock 形式変更時に [mise の公式リリース](https://github.com/jdx/mise/releases) を確認する。新しい版の `SHASUMS256.txt` と `SHASUMS256.txt.minisig` を入手し、[公式の公開鍵](https://mise.jdx.dev/installing-mise.html)で `minisign -Vm SHASUMS256.txt -p minisign.pub` を実行する。検証成功後、展開不要の `mise-v<版>-linux-x64` の SHA-256 と VERSION を workflow で同時に更新し、手動プレビューで確認する。
+
 ## 更新 (lock の bump)
 
 chezmoi source 側の lock を更新します。`~/.config/mise` を直接編集しないでください。このリポジトリのセッションでエージェントに頼む場合は、Claude Code の `/tool-update` または Codex の `$tool-update` を使います。スキルは、候補の収集と提案を行い、選ばれた更新を段ごとの承認つきで進めます。 [スキルの正本](../.agents/skills/tool-update/SKILL.md)
