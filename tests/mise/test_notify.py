@@ -97,6 +97,32 @@ class Notification(unittest.TestCase):
             self.notify([B])
         self.assertTrue(self.issues[0]["body"].endswith("メモ"))
 
+    def test_changed_retry(self):
+        self.notify([A])
+        self.fail_method = "PATCH"
+        with self.assertRaises(RuntimeError):
+            self.notify([B])
+        self.fail_method = None
+        self.assertIn("訂正", self.notify([A], False))
+        self.assertEqual(len(self.comments), 1)
+        self.notify([A])
+        self.assertIn("訂正", self.comments[-1]["body"])
+        self.notify([B])
+        self.assertEqual(len(self.comments), 3)
+        self.assertEqual(n.split_body(self.issues[0]["body"])[1], [B])
+
+    def test_correction_retry(self):
+        self.notify([A])
+        self.fail_method = "PATCH"
+        for candidate in [B, C, C]:
+            with self.assertRaises(RuntimeError):
+                self.notify([candidate])
+        self.fail_method = None
+        self.notify([C])
+        self.assertEqual(len(self.comments), 2)
+        self.assertIn(n.changes([B], [C]), self.comments[-1]["body"])
+        self.assertEqual(n.split_body(self.issues[0]["body"])[1], [C])
+
     def test_stale_preview(self):
         self.head = "other"
         with self.assertRaisesRegex(ValueError, "Run workflow"):

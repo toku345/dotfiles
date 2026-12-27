@@ -128,32 +128,55 @@ def write(path, method, sha, **payload):
     return api(path, method, **payload)
 
 
+def pending_change(path, body):
+    # A successful PATCH advances the body revision. Until then the most
+    # recent bot comment for this revision is what readers have been told.
+    revision = hashlib.sha256(body.strip().encode()).hexdigest()
+    marker = f"<!-- mise-change:{revision} "
+    pending = None
+    for comment in pages(path + "/comments"):
+        if comment["user"]["login"] != BOT or not comment["body"].startswith(marker):
+            continue
+        header = comment["body"].splitlines()[0]
+        require(header.endswith(" -->"), "変更コメントが不正")
+        if pending is None or comment["id"] > pending[0]:
+            pending = comment["id"], normalize(json.loads(header[len(marker):-4]))
+    return marker, pending
+
+
 def notify(rows, sha, run, publish):
     check_main(sha)
     issue = find_issue()
     opened = issue and issue["state"] == "open"
     prefix, previous, suffix = split_body(issue["body"]) if issue else ("", [], "")
-    title, block = render(rows, sha, run)
-    body = block
+    title, body = render(rows, sha, run)
+    comment = None
     if opened:
         require(not (prefix.strip() or suffix.strip()),
                 "本文の自動更新欄外に追記があります。メモをコメントに移してください。")
         path = f"issues/{issue['number']}"
         assigned = OWNER in {a["login"] for a in issue["assignees"]}
-        if rows == previous and assigned:
-            return "候補に変更はありません。"
-        action = "更新" if rows != previous else "担当者を復旧"
-        if rows == previous:
+        marker, pending = pending_change(path, issue["body"])
+        announced = pending[1] if pending else previous
+        if rows == previous and not pending:
+            if assigned:
+                return "候補に変更はありません。"
+            action = "担当者を復旧"
             title, body = issue["title"], issue["body"]
+        else:
+            action = "更新"
+            if rows != announced:
+                label = "訂正：前回の通知後に候補が変わりました。" if pending else "更新候補が変わりました。"
+                comment = f"{marker}{json.dumps(rows)} -->\n{label}\n\n{changes(announced, rows)}"
     else:
         if not set(rows).difference(previous):
             return "新しい更新候補はありません。"
         action = "新規作成"
 
     if not publish:
-        preview = f"プレビュー（{action}）\n\n## {title}\n\n{block}"
-        if opened and previous != rows:
-            preview += "\n\n### 投稿予定のコメント\n\n" + changes(previous, rows)
+        preview = f"プレビュー（{action}）\n\n## {title}\n\n{body}"
+        if comment:
+            preview += "\n\n### 投稿予定のコメント\n\n" + comment
         return preview
 
     if not opened:
@@ -163,19 +186,16 @@ def notify(rows, sha, run, publish):
         require(api(path)["updated_at"] == issue["updated_at"], "Issue が変更されました")
         if not assigned:
             write(path + "/assignees", "POST", sha, assignees=[OWNER])
-        if previous != rows:
-            # The prior generated block includes the run URL. A retry before the
-            # body PATCH sees the same transition, even in a new workflow run.
-            prior = issue["body"].split(START)[1].split(END)[0]
-            key = hashlib.sha256((prior + json.dumps(rows)).encode()).hexdigest()
-            marker = f"<!-- mise-change:{key} -->"
-            comment = f"{marker}\n更新候補が変わりました。\n\n{changes(previous, rows)}"
-            if not any(c["user"]["login"] == BOT and c["body"] == comment
-                       for c in pages(path + "/comments")):
+        if pending or previous != rows:
+            if comment:
                 posted = write(path + "/comments", "POST", sha, body=comment)
-                saved = api(f"issues/comments/{posted['id']}")
+                comment_id = posted["id"]
+                saved = api(f"issues/comments/{comment_id}")
                 require(saved["body"] == comment and saved["user"]["login"] == BOT,
                         "コメントを確認できません")
+            else:
+                comment_id = pending[0]
+            body = body.replace(END, f"<!-- applied:{comment_id} -->\n{END}")
             check_main(sha)
             latest = api(path)
             require(latest["state"] == "open" and latest["body"] == issue["body"]
