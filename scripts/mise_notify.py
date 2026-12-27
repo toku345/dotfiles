@@ -148,16 +148,20 @@ def notify(rows, sha, run, publish):
     check_main(sha)
     issue = find_issue()
     opened = issue and issue["state"] == "open"
-    prefix, previous, suffix = split_body(issue["body"]) if issue else ("", [], "")
+    announced = []
+    if issue:
+        prefix, previous, suffix = split_body(issue["body"])
+        if opened:
+            require(not (prefix.strip() or suffix.strip()),
+                    "本文の自動更新欄外に追記があります。メモをコメントに移してください。")
+        path = f"issues/{issue['number']}"
+        marker, pending = pending_change(path, issue["body"])
+        announced = pending[1] if pending else previous
+
     title, body = render(rows, sha, run)
     comment = None
     if opened:
-        require(not (prefix.strip() or suffix.strip()),
-                "本文の自動更新欄外に追記があります。メモをコメントに移してください。")
-        path = f"issues/{issue['number']}"
         assigned = OWNER in {a["login"] for a in issue["assignees"]}
-        marker, pending = pending_change(path, issue["body"])
-        announced = pending[1] if pending else previous
         if rows == previous and not pending:
             if assigned:
                 return "候補に変更はありません。"
@@ -169,7 +173,7 @@ def notify(rows, sha, run, publish):
                 label = "訂正：前回の通知後に候補が変わりました。" if pending else "更新候補が変わりました。"
                 comment = f"{marker}{json.dumps(rows)} -->\n{label}\n\n{changes(announced, rows)}"
     else:
-        if not set(rows).difference(previous):
+        if not set(rows).difference(announced):
             return "新しい更新候補はありません。"
         action = "新規作成"
 

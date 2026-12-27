@@ -140,6 +140,32 @@ class Notification(unittest.TestCase):
         self.notify([("node", "26.0", "26.2")])
         self.assertEqual(len(self.issues), 2)
 
+    def close_after_failed_patch(self):
+        self.notify([A])
+        self.fail_method = "PATCH"
+        with self.assertRaises(RuntimeError):
+            self.notify([B])
+        self.fail_method = None
+        self.issues[0]["state"] = "closed"
+        self.writes.clear()
+
+    def test_closed_pending_same_candidates(self):
+        self.close_after_failed_patch()
+        preview = self.notify([B], False)
+        self.notify([B])
+        self.assertEqual(self.writes, [])
+        self.assertNotIn("新規作成", preview)
+
+    def test_closed_pending_reverted_candidates(self):
+        self.close_after_failed_patch()
+        preview = self.notify([A], False)
+        self.assertFalse(self.writes)
+        self.notify([A])
+        self.assertEqual(self.writes, [("POST", "issues")])
+        self.assertIn("新規作成", preview)
+        self.assertEqual(self.issues[0]["state"], "closed")
+        self.assertEqual(n.split_body(self.issues[1]["body"])[1], [A])
+
     def test_assignment_retry(self):
         self.drop_assignment = True
         with self.assertRaises(ValueError):
