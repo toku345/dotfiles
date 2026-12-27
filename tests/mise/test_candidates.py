@@ -101,10 +101,10 @@ aqua:aquasecurity/trivy latest 0.76.2 0.77.0"""
 
     def test_preview_snapshot(self):
         os.environ["CANDIDATES"] = json.dumps(snapshot("2020-01-01", start=datetime.now(c.UTC)))
-        with patch.object(c, "inventory", return_value=TOOLS), patch.object(n, "api", return_value=[]) as api, \
+        with patch.object(c, "inventory", return_value=TOOLS), patch.object(n, "api", side_effect=[{"sha": "head"}, []]) as api, \
                 patch.object(sys, "argv", ["notify", "preview"]):
             n.main()
-        api.assert_called_once()
+        self.assertEqual(api.call_count, 2)
         self.assertIn("選出版 |\n|---", self.summary.read_text())
         self.assertIn("新規作成", self.summary.read_text())
 
@@ -131,6 +131,8 @@ aqua:aquasecurity/trivy latest 0.76.2 0.77.0"""
                 c.validate(snapshot(date), TOOLS, NOW)
         for date in ["2026-12-24T09:59:59+03:00", "2026-12-23T18:59:59", "2026-12-22"]:
             self.assertTrue(c.validate(snapshot(date), TOOLS, NOW))
+        with self.assertRaisesRegex(ValueError, "Run workflow"):
+            c.validate(snapshot("2026-12-24"), TOOLS, NOW)
         self.assertEqual(c.validate(snapshot(None, "26.13.1"), TOOLS, NOW), [])
         with self.assertRaisesRegex(ValueError, "待機期間"):
             c.validate(snapshot(version="26.12.0"), TOOLS, NOW)
@@ -154,6 +156,15 @@ aqua:aquasecurity/trivy latest 0.76.2 0.77.0"""
                         patch.object(sys, "argv", ["notify", mode]), self.assertRaises(SystemExit):
                     n.main()
                 api.assert_not_called()
+
+    def test_command_diagnostic(self):
+        def run(args):
+            if args[0] == "latest":
+                raise c.CollectionError("取得が時間切れ")
+            return "[]"
+
+        with self.assertRaisesRegex(c.CollectionError, "mise latest: 取得が時間切れ"):
+            c.probe("node", "26", run)
 
     def test_command_failures(self):
         for line in ["WARN", "ERROR", "403", "429", "partial", "timeout", "DNS", "connection refused"]:

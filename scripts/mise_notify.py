@@ -119,12 +119,17 @@ def changes(previous, rows):
     return "\n".join(lines)
 
 
+def check_main(sha):
+    require(api("commits/main")["sha"] == sha, "main が進みました。" + source.RESTART)
+
+
 def write(path, method, sha, **payload):
-    require(api("commits/main")["sha"] == sha, "main が進んだため再実行してください")
+    check_main(sha)
     return api(path, method, **payload)
 
 
 def notify(rows, sha, run, publish):
+    check_main(sha)
     issue = find_issue()
     opened = issue and issue["state"] == "open"
     prefix, previous, suffix = split_body(issue["body"]) if issue else ("", [], "")
@@ -178,7 +183,7 @@ def notify(rows, sha, run, publish):
     require(saved["state"] == "open" and saved["user"]["login"] == BOT
             and saved["body"] == body and saved["title"] == title
             and OWNER in {a["login"] for a in saved["assignees"]},
-            "Issue の内容または担当者を確認できません。再実行してください")
+            "Issue の内容または担当者を確認できません。" + source.RESTART)
     return f"{action}　[#{saved['number']}]({saved['html_url']})"
 
 
@@ -207,13 +212,17 @@ def main():
         except (ValueError, KeyError, TypeError, OSError, OverflowError):
             print("収集・検証に失敗しました。入力と実行環境を確認してください。", file=summary)
             raise SystemExit(1) from None
+        try:
+            result = notify(rows, os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"],
+                            mode == "publish")
+        except ValueError as error:
+            print(f"通知を中断しました。{error}", file=summary)
+            raise SystemExit(1) from None
         if mode == "preview":
             print("### 全ツールの照合結果", file=summary)
             print("| ツール | 現在 | 選出版 |\n|---|---|---|", file=summary)
             print(table(sorted(row[:3] for row in data["rows"])), file=summary)
             print(file=summary)
-        result = notify(rows, os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"],
-                        mode == "publish")
         print(result, file=summary)
 
 

@@ -79,6 +79,11 @@ class Notification(unittest.TestCase):
         self.assertEqual(issue["state"], "open")
         self.assertIn("ありません", issue["title"])
 
+    def test_stale_preview(self):
+        self.head = "other"
+        with self.assertRaisesRegex(ValueError, "Run workflow"):
+            self.notify([A], False)
+
     def test_closed_issue(self):
         self.notify([A, B, C])
         self.issues[0]["state"] = "closed"

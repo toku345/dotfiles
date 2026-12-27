@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 ROOT = Path("private_dot_config/mise")
 UTC = timezone.utc
 AGE = timedelta(hours=48)
+RESTART = "Actions の Run workflow から main で新しく実行してください。"
 RUN_KEYS = ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_SHA")
 
 
@@ -108,10 +109,10 @@ def release_time(value):
 
 def validate(data, tools, now):
     require(isinstance(data, dict) and data.get("run") == [os.environ[k] for k in RUN_KEYS],
-            "実行情報が不一致です。全ジョブを再実行してください")
+            "実行情報が不一致です。" + RESTART)
     started = datetime.fromisoformat(data["started"])
     require(started.tzinfo == UTC and -timedelta(minutes=2) <= now - started < timedelta(hours=1),
-            "収集時刻が不正または期限切れです。全ジョブを再実行してください")
+            "収集時刻が不正または期限切れです。" + RESTART)
     rows = data["rows"]
     require(isinstance(rows, list) and len(rows) == len(tools), "対象件数が不一致")
     seen, candidates, pending = set(), [], {}
@@ -141,7 +142,7 @@ def validate(data, tools, now):
         jst = retry.astimezone(timezone(timedelta(hours=9)))
         raise CollectionError(
             f"48時間未確認（{', '.join(pending)}）。通知全体を保留。再実行の目安 "
-            f"{jst:%Y-%m-%d %H:%M} JST / {retry:%Y-%m-%d %H:%M} UTC")
+            f"{jst:%Y-%m-%d %H:%M} JST / {retry:%Y-%m-%d %H:%M} UTC。{RESTART}")
     return sorted(candidates)
 
 
@@ -165,8 +166,15 @@ def execute(command, env, cwd, deadline):
 def probe(name, request, run):
     target = name if request == "latest" else f"{name}@{request}"
     age = ["--minimum-release-age", "48h"]
-    raw = run(["ls-remote", "--json", "--no-versions-host", "--strict-metadata", *age, target])
-    latest = run(["latest", target, *age])
+
+    def checked(args):
+        try:
+            return run(args)
+        except CollectionError as error:
+            raise CollectionError(f"mise {args[0]}: {error}") from None
+
+    raw = checked(["ls-remote", "--json", "--no-versions-host", "--strict-metadata", *age, target])
+    latest = checked(["latest", target, *age])
     winner, skipped = select(name, request, json.loads(raw), latest)
     return [winner["version"], latest, winner.get("created_at")], skipped
 
