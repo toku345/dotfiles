@@ -15,7 +15,7 @@ class Notification(unittest.TestCase):
         self.issues = []
         self.comments = []
         self.writes = []
-        self.fail = None
+        self.fail_method = None
         self.head = "base"
         self.run_id = 0
         self.drop_assignment = False
@@ -25,7 +25,7 @@ class Notification(unittest.TestCase):
         path = path.split("?")[0]
         if method != "GET":
             self.writes.append((method, path))
-            if method == self.fail:
+            if method == self.fail_method:
                 raise RuntimeError("API error")
         if path == "commits/main":
             return {"sha": self.head}
@@ -70,14 +70,32 @@ class Notification(unittest.TestCase):
         self.notify([A, B])
         self.assertEqual(len(self.writes), 1)
         issue = self.issues[0]
-        issue["body"] = "before\n" + issue["body"] + "\nafter"
         for rows in [[A, B, C], [B, C], [C], []]:
             self.notify(rows)
-            self.assertEqual(n.split_body(issue["body"]), ("before\n", rows, "\nafter"))
+            self.assertEqual(n.split_body(issue["body"]), ("", rows, ""))
         self.notify([])
         self.assertEqual(len(self.comments), 4)
         self.assertEqual(issue["state"], "open")
         self.assertIn("ありません", issue["title"])
+
+    def test_manual_notes(self):
+        self.notify([A])
+        issue = self.issues[0]
+        issue["body"] += "\nメモ"
+        for publish in [False, True]:
+            with self.assertRaisesRegex(ValueError, "コメント"):
+                self.notify([B], publish)
+        self.assertEqual(len(self.writes), 1)
+
+    def test_concurrent_edit(self):
+        self.notify([A])
+        def edit(path, method="GET", **payload):
+            if path == "commits/main" and self.comments:
+                self.issues[0]["body"] += "\nメモ"
+            return self.api(path, method, **payload)
+        with patch.object(n, "api", edit), self.assertRaises(ValueError):
+            self.notify([B])
+        self.assertTrue(self.issues[0]["body"].endswith("メモ"))
 
     def test_stale_preview(self):
         self.head = "other"
@@ -105,10 +123,10 @@ class Notification(unittest.TestCase):
 
     def test_patch_retry(self):
         self.notify([A])
-        self.fail = "PATCH"
+        self.fail_method = "PATCH"
         with self.assertRaises(RuntimeError):
             self.notify([B])
-        self.fail = None
+        self.fail_method = None
         self.notify([B])
         self.assertEqual(len(self.comments), 1)
         self.assertEqual(n.split_body(self.issues[0]["body"])[1], [B])

@@ -103,7 +103,7 @@ def render(rows, sha, run):
 
 dotfiles で Codex の `$tool-update` または Claude Code の `/tool-update` を実行してください。
 候補は mise のメタデータに基づきます。実際の公開日時、リリースノート、更新可否はそのときに確認します。
-対応を終えたら手動で閉じてください。メモはこの自動更新欄の外に追記できます。
+対応を終えたら手動で閉じてください。本文は自動更新専用です。メモは Issue コメントに残してください。
 
 最終変更 {timestamp} · [対象 {sha[:8]}]({url}/commit/{sha}) · [実行結果]({url}/actions/runs/{run})
 {END}"""
@@ -134,8 +134,10 @@ def notify(rows, sha, run, publish):
     opened = issue and issue["state"] == "open"
     prefix, previous, suffix = split_body(issue["body"]) if issue else ("", [], "")
     title, block = render(rows, sha, run)
-    body = prefix + block + suffix if opened else block
+    body = block
     if opened:
+        require(not (prefix.strip() or suffix.strip()),
+                "本文の自動更新欄外に追記があります。メモをコメントに移してください。")
         path = f"issues/{issue['number']}"
         assigned = OWNER in {a["login"] for a in issue["assignees"]}
         if rows == previous and assigned:
@@ -174,10 +176,11 @@ def notify(rows, sha, run, publish):
                 saved = api(f"issues/comments/{posted['id']}")
                 require(saved["body"] == comment and saved["user"]["login"] == BOT,
                         "コメントを確認できません")
+            check_main(sha)
             latest = api(path)
             require(latest["state"] == "open" and latest["body"] == issue["body"]
                     and latest["title"] == issue["title"], "更新中に Issue が変更されました")
-            write(path, "PATCH", sha, title=title, body=body)
+            api(path, "PATCH", title=title, body=body)
 
     saved = api(path)
     require(saved["state"] == "open" and saved["user"]["login"] == BOT
