@@ -294,6 +294,12 @@ The same baseline applies beyond CI (see [ADR 0028](./adr/0028-gitleaks-secret-s
 - **Server (L3)** — enable GitHub secret scanning + push protection per repo (free on public repos). Repository push protection blocks detected secrets before they land, but users with write/bypass privileges can bypass or request bypass depending on repository policy; use delegated bypass or equivalent controls when bypass review must be enforced.
 - **Fleet sweep (L4)** — `repo-security-audit` reports posture across all repos; `repo-security-audit --history-sweep` runs gitleaks over each repo's full history.
 
+### dotfiles 自身の pre-commit
+
+初回の clone はテンプレートの配布より先になるため、ホームへの通常の `chezmoi apply` で dotfiles 自身の共通 Git hooks ディレクトリに `pre-commit` がない場合だけ、管理元のテンプレートから補います。別の適用先や `--exclude=scripts` では実行しません。
+
+既存のフックは自動更新しません。内容が異なる場合や実行権限がない場合、いずれかの worktree に `core.hooksPath` や独自の pre-commit 設定がある場合は警告して見送ります。削除だけでは次回の通常適用で再作成されます。他のリポジトリは対象外です。
+
 ## Audit Trail
 
 Git history serves as the audit trail for encrypted files:
