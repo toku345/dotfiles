@@ -16,7 +16,7 @@ scripts
 
 # An isolated destination must never install a hook in the source repository.
 {{ if ne .chezmoi.destDir .chezmoi.homeDir }}
-.chezmoiscripts/install-dotfiles-hook.py
+.chezmoiscripts/install-dotfiles-hook.sh
 {{ end }}
 
 # Python bytecode caches are generated locally, not deployed.

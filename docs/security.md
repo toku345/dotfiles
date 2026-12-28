@@ -296,11 +296,9 @@ The same baseline applies beyond CI (see [ADR 0028](./adr/0028-gitleaks-secret-s
 
 ### dotfiles 自身の pre-commit
 
-初回の clone はテンプレートの配布より先になるため、ホームへの通常の `chezmoi apply` で dotfiles 自身の共通 Git hooks ディレクトリに `pre-commit` がない場合だけ、管理元のテンプレートから補います。別の適用先や `--exclude=scripts` では実行しません。
+初回の clone はテンプレート配布より先になるため、通常の clone からホームへ `chezmoi apply` すると、欠けている `.git/hooks/pre-commit` を補います。削除すると次の通常適用で再作成します。別の適用先、`--exclude=scripts`、linked worktree、Git 管理ディレクトリを分離した構成は対象外です。
 
-既存のフックは自動更新しません。内容が異なる場合や実行権限がない場合、いずれかの worktree に `core.hooksPath` や独自の pre-commit 設定がある場合は警告して見送ります。削除だけでは次回の通常適用で再作成されます。他のリポジトリは対象外です。
-
-Git が `worktree list --porcelain -z` に未対応の場合や、登録済み worktree のディレクトリや `.git` が見つからない場合は、共有フックの導入全体を見送って apply を続行します。フックがないままではローカルの検査は行われません。Git は 2.36 以上に更新し、切断中のディスクは再接続してください。削除済みの worktree は `git worktree prune --dry-run` で登録状況を確認できます。登録を自動削除することはありません。原因を解消したら通常の apply で再試行できます。
+既存フックは上書きしません。適用元で `core.hooksPath` や独自の pre-commit 設定が有効な場合や導入に失敗した場合は、警告して apply を続行します。ほかの worktree の設定は調べません。標準の hooks を使う worktree には、通常の clone で設置したフックが共有されます。
 
 ## Audit Trail
 
