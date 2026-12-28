@@ -16,10 +16,10 @@
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential curl file git procps python3
+sudo apt-get install -y build-essential curl file git procps
 ```
 
-`build-essential` 以降は Linuxbrew および後続インストールの依存関係です。dotfiles のフック導入には OS の `/usr/bin/python3`（3.9 以上）を使います。既存端末でも通常の apply 前に `/usr/bin/python3 --version` を確認し、未導入なら `sudo apt-get install -y python3` で準備してください。
+`build-essential` 以降は Linuxbrew および後続インストールの依存関係です。
 
 ### Step 2: Linuxbrew をインストール
 
@@ -77,8 +77,9 @@ SSH 接続時には login shell として `~/.bash_profile` 経由で `~/.bashrc
 POSIX sh、Homebrew 導入前の installer、OS のログインシェル変更はこの方針の対象外です。
 上の optional なログインシェル設定を変更する必要はありません。
 
-`run_once_` は内容の hash ごとに実行されます。通常の apply ではパッケージ一括導入を除外し、Bash は専用の `run_once_before_install-bash.sh` で導入します。
-Linux 用パッケージの変更でも共通スクリプトの hash が変わるため、既存端末で `DOTFILES_INSTALL_PACKAGES=1` を指定すると macOS・Linux とも一括導入が再実行される場合があります。apply 前に準備する場合は
+`run_once_` は内容の hash ごとに実行されます。既存の minimum-package installer は内容を維持し、
+新しい `run_once_before_install-bash.sh` で Bash だけを導入します。既存 installer が実行済みなら、
+次回 apply では Bash 専用 step のみ追加実行されます。apply 前に準備する場合は
 `brew install bash` を明示してください。
 通常のレビュー手順で設定を更新した後、Linux は `source ~/.bashrc`、macOS は新しい Fish session を開き、
 Claude/Codex も再起動してください。Claude の machine-local hook 配線は
@@ -138,7 +139,7 @@ Linux に影響する変更を PR 化する前に、Docker で再現テストを
 docker run --rm -it ubuntu:24.04 bash -c '
     apt-get update -qq
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-        sudo curl git file build-essential procps python3 ca-certificates
+        sudo curl git file build-essential procps ca-certificates
     # sudo 権限を持つ非 root ユーザーで本番 SSH ホストを模倣
     useradd -m -s /bin/bash dev
     echo "dev ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers

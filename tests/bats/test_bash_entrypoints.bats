@@ -224,9 +224,9 @@ isolated_chezmoi() {
 
 @test "only Bash setup runs once by default, even with the previous installer hash" {
   local installer="$REPO_ROOT/.chezmoiscripts/run_once_before_install-minimum-packages.sh"
-  local old_hash=5934e6846e555ce4f6aed17d6f26b2de8b510fefb5c39fd8dbbf41a8834a75ae
+  local old_hash=71813762e711bc3211b0877a587494b0581f0101ffb864aab1a07a3e080cc660
   # Changing run_once_ content still requires a replay decision for opt-in hosts.
-  local current_hash=7ca672c19f2217843a1f28c7b5a80084dcc2c1cf2966c9efa2623730d8a3c5f4
+  local current_hash=5934e6846e555ce4f6aed17d6f26b2de8b510fefb5c39fd8dbbf41a8834a75ae
   [[ "$(shasum -a 256 "$installer" | cut -d ' ' -f 1)" == "$current_hash" ]]
   unset DOTFILES_INSTALL_PACKAGES
   CM_ROOT="$BATS_TEST_TMPDIR/cm"
