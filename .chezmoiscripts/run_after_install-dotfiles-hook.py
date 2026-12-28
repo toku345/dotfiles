@@ -44,9 +44,40 @@ def check_layout(repo, common):
     if dotgit != common:
         # A gitfile alone can point at an unrelated repo. Require the backlink too.
         admin = git_dir(repo, "--git-dir")
-        if (admin.parent != common / "worktrees" or admin.resolve(strict=True) != admin
-                or Path((admin / "gitdir").read_text().rstrip("\n")).resolve(strict=True) != dotgit):
+        if admin.parent != common / "worktrees" or admin.resolve(strict=True) != admin:
+            sys.exit(f"unexpected worktree directory: {admin}")
+        backlink = (admin / "gitdir").read_text().rstrip("\n")
+        if (admin / backlink).resolve(strict=True) != dotgit:
             sys.exit(f"unregistered worktree: {repo}")
+
+
+def check_worktrees(source, common, listing):
+    # Keep checking accessible worktrees: a stale entry must not hide corruption.
+    skipped = False
+    roots = set()
+    for record in listing.split("\0\0"):
+        if not record:
+            continue
+        entry = record.split("\0", 1)[0]
+        if not entry.startswith("worktree /"):
+            sys.exit("invalid Git worktree record")
+        root = Path(entry[len("worktree "):])
+        try:
+            (root / ".git").lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            warn(f"missing checkout at {root}; reconnect it or check git worktree prune --dry-run")
+            skipped = True
+            continue
+        root = root.resolve(strict=True)
+        roots.add(root)
+        check_layout(root, common)
+        reason = conflict(root)
+        if reason:
+            warn(f"{reason} in {root}")
+            skipped = True
+    if source not in roots or common.parent not in roots:
+        sys.exit("inconsistent Git worktree list")
+    return not skipped
 
 
 def install(source, common):
@@ -82,27 +113,26 @@ def install(source, common):
 def main():
     source = Path(os.environ["CHEZMOI_SOURCE_DIR"]).resolve(strict=True)
     dotgit = source / ".git"
-    if dotgit.is_symlink() or not dotgit.exists():
+    if dotgit.is_symlink():
+        sys.exit(f"unexpected Git directory: {dotgit}")
+    if not dotgit.exists():
         return warn(f"no regular checkout at {source}")
-    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+    for name in ("GIT_CONFIG", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
                  "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX"):
         os.environ.pop(name, None)
+
+    try:
+        listing = git(source, "worktree", "list", "--porcelain", "-z")
+    except subprocess.CalledProcessError as error:
+        if error.returncode == 129:
+            return warn(f"git worktree list -z unavailable at {source}; use Git 2.36 or later")
+        raise
 
     common = git_dir(source, "--git-common-dir")
     if common.name != ".git" or common.resolve(strict=True) != common or not common.is_dir():
         sys.exit(f"unsafe common Git directory: {common}")
-    check_layout(source, common)
-    # All linked worktrees share the hook, but may have different config.
-    listing = git(source, "worktree", "list", "--porcelain", "-z")
-    roots = [Path(s[9:]).resolve(strict=True) for s in listing.split("\0") if s.startswith("worktree ")]
-    if source not in roots or common.parent not in roots:
-        sys.exit("inconsistent Git worktree list")
-    for root in roots:
-        check_layout(root, common)
-        reason = conflict(root)
-        if reason:
-            return warn(f"{reason} in {root}")
-    install(source, common)
+    if check_worktrees(source, common, listing):
+        install(source, common)
 
 
 if __name__ == "__main__":

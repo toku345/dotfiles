@@ -300,6 +300,8 @@ The same baseline applies beyond CI (see [ADR 0028](./adr/0028-gitleaks-secret-s
 
 既存のフックは自動更新しません。内容が異なる場合や実行権限がない場合、いずれかの worktree に `core.hooksPath` や独自の pre-commit 設定がある場合は警告して見送ります。削除だけでは次回の通常適用で再作成されます。他のリポジトリは対象外です。
 
+Git が `worktree list --porcelain -z` に未対応の場合や、登録済み worktree のディレクトリや `.git` が見つからない場合は、共有フックの導入全体を見送って apply を続行します。フックがないままではローカルの検査は行われません。Git は 2.36 以上に更新し、切断中のディスクは再接続してください。削除済みの worktree は `git worktree prune --dry-run` で登録状況を確認できます。登録を自動削除することはありません。原因を解消したら通常の apply で再試行できます。
+
 ## Audit Trail
 
 Git history serves as the audit trail for encrypted files:
