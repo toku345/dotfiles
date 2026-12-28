@@ -209,7 +209,7 @@ Linux 固有の詳細手順は [docs/linux-setup.md](linux-setup.md) を参照�
 ```bash
 # Step 1: apt prereqs
 sudo apt-get update
-sudo apt-get install -y build-essential curl file git procps
+sudo apt-get install -y build-essential curl file git procps python3
 
 # Step 2: Linuxbrew
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"

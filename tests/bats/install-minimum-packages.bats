@@ -116,7 +116,7 @@ EOF
   [ "$stderr" = "" ]
   diff_log "$SUDO_LOG" <<'EOF'
 apt-get update
-apt-get install -y build-essential curl file git procps sqlite3
+apt-get install -y build-essential curl file git procps sqlite3 python3
 EOF
   diff_log "$BREW_LOG" <<'EOF'
 shellenv
@@ -136,7 +136,7 @@ EOF
   [ "$stderr" = "Error: Linuxbrew not found or not executable at /home/linuxbrew/.linuxbrew. See docs/linux-setup.md" ]
   diff_log "$SUDO_LOG" <<'EOF'
 apt-get update
-apt-get install -y build-essential curl file git procps sqlite3
+apt-get install -y build-essential curl file git procps sqlite3 python3
 EOF
   diff -u /dev/null "$BREW_LOG"
 }
