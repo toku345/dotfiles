@@ -12,6 +12,10 @@ setup() {
   STUB_DIR="$BATS_TEST_TMPDIR/stubs"
   mkdir -p "$STUB_DIR"
   ln -s "$BASH5_BIN" "$STUB_DIR/bash"
+  export HOME="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$HOME/.local/bin"
+  cp "$REPO_ROOT/dot_local/bin/executable_scan-staged-secrets" "$HOME/.local/bin/scan-staged-secrets"
+  chmod +x "$HOME/.local/bin/scan-staged-secrets"
   export REPO_ROOT PRE_COMMIT_HOOK REPO_AUDIT STUB_DIR
 }
 
@@ -124,23 +128,24 @@ STUB
 }
 
 @test "pre-commit hook warns and exits 0 when gitleaks is missing" {
-  run --separate-stderr env PATH="/usr/bin:/bin" "$BASH5_BIN" "$PRE_COMMIT_HOOK"
+  run --separate-stderr env PATH="/usr/bin:/bin" /bin/sh "$PRE_COMMIT_HOOK"
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"gitleaks not on PATH; skipping local secret scan"* ]]
   [[ "$stderr" == *"Ensure this repo has CI or push protection configured separately"* ]]
 }
 
-@test "pre-commit hook delegates to gitleaks protect with staged scan flags" {
+@test "pre-commit hook delegates to gitleaks git with staged scan flags" {
   write_gitleaks_stub
   local log="$BATS_TEST_TMPDIR/gitleaks.log"
 
   run env \
     PATH="$STUB_DIR:/usr/bin:/bin" \
     GITLEAKS_STUB_LOG="$log" \
-    "$BASH5_BIN" "$PRE_COMMIT_HOOK"
+    /bin/sh "$PRE_COMMIT_HOOK"
 
   [ "$status" -eq 0 ]
-  [ "$(cat "$log")" = "protect --staged --redact --no-banner" ]
+  [ "$(cat "$log")" = "git --pre-commit --staged --redact --no-banner" ]
+  run -42 env PATH="$STUB_DIR:/usr/bin:/bin" GITLEAKS_STUB_LOG="$log" GITLEAKS_STUB_STATUS=42 /bin/sh "$PRE_COMMIT_HOOK"
 }
 
 @test "refute_grep propagates grep errors" {

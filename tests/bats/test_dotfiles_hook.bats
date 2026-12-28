@@ -17,6 +17,8 @@ setup() {
   template="$src/dot_git-template/hooks/executable_pre-commit"
   hook="$src/.git/hooks/pre-commit"
   mkdir -p "$HOME" "$src/.chezmoiscripts" "$src/dot_git-template/hooks"
+  mkdir -p "$src/dot_local/bin"
+  cp "$root/dot_local/bin/executable_scan-staged-secrets" "$src/dot_local/bin/"
   cp "$root/.chezmoiignore" "$src/"
   cp "$root/.chezmoiscripts/$name" "$script"
   cp "$root/dot_git-template/hooks/executable_pre-commit" "$template"
@@ -130,10 +132,28 @@ apply_fixture() {
   [ ! -e "$hook" ]
 }
 
+@test "new repositories and dotfiles pick up scanner updates without replacing hooks" {
+  apply_fixture "$HOME"
+  git init -q --template="$HOME/.git-template" "$base/new"
+  cmp "$hook" "$base/new/.git/hooks/pre-commit"
+  scanner="$HOME/.local/bin/scan-staged-secrets"
+  [ -x "$scanner" ]
+  unlink "$scanner"
+  run -0 git -C "$src" hook run pre-commit
+  [[ "$output" == *"skipping local secret scan"* ]]
+  for code in 1 42; do
+    printf '#!/bin/sh\nexit %s\n' "$code" > "$scanner"
+    chmod +x "$scanner"
+    for repo in "$src" "$base/new"; do
+      run "-$code" "$repo/.git/hooks/pre-commit"
+    done
+  done
+}
+
 @test "real gitleaks only rejects staged findings" {
   command -v gitleaks >/dev/null || skip 'real gitleaks unavailable'
   cp "$root/.gitleaks.toml" "$src/"
-  install_hook
+  apply_fixture "$HOME"
   printf 'ordinary text\n' > "$src/example"
   git -C "$src" add example
   printf 'test_token=gh%s%s\n' p "$(printf %s abcdef123456{1..3} | cut -c1-36)" > "$src/example"
