@@ -294,6 +294,18 @@ The same baseline applies beyond CI (see [ADR 0028](./adr/0028-gitleaks-secret-s
 - **Server (L3)** — enable GitHub secret scanning + push protection per repo (free on public repos). Repository push protection blocks detected secrets before they land, but users with write/bypass privileges can bypass or request bypass depending on repository policy; use delegated bypass or equivalent controls when bypass review must be enforced.
 - **Fleet sweep (L4)** — `repo-security-audit` reports posture across all repos; `repo-security-audit --history-sweep` runs gitleaks over each repo's full history.
 
+### ローカルのシークレット検査
+
+新しい clone や `git init` で配布する `pre-commit` は、chezmoi が管理する `~/.local/bin/scan-staged-secrets` を呼び出します。この共通スクリプトを更新すると、呼び出し用フックを配布済みのリポジトリにも反映されます。従来の Gitleaks や git-secrets を直接呼ぶフックは自動移行しません。
+
+共通スクリプトは `gitleaks git --pre-commit --staged --redact --no-banner` でステージ済みの変更を検査します。[8.20.0 でステージ済み変更の検査が修正された](https://github.com/gitleaks/gitleaks/releases/tag/v8.20.0)ため、8.20.0 以上を使用します。共通スクリプトを実行できない場合や、Gitleaks が PATH にない場合、古い場合、版番号を判別できない場合は警告してローカル検査を省略します。`gitleaks version` 自体の失敗、シークレット検出、スキャンエラーはコミットを止めます。
+
+### dotfiles 自身の pre-commit
+
+初回の clone はテンプレート配布より先になるため、通常の clone からホームへ `chezmoi apply` すると、欠けている `.git/hooks/pre-commit` を補います。削除すると次の通常適用で再作成します。別の適用先、`--exclude=scripts`、linked worktree、Git 管理ディレクトリを分離した構成は対象外です。
+
+既存フックは上書きしません。適用元で `core.hooksPath` や独自の pre-commit 設定が有効な場合や導入に失敗した場合は、警告して apply を続行します。ほかの worktree の設定は調べません。標準の hooks を使う worktree には、通常の clone で設置したフックが共有されます。
+
 ## Audit Trail
 
 Git history serves as the audit trail for encrypted files:

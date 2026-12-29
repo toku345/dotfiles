@@ -172,7 +172,7 @@ aqua:aquasecurity/trivy latest 0.76.2 0.77.0"""
                 c.execute(["/bin/sh", "-c", 'echo "$1" >&2', "sh", line],
                           {}, self.root, time.monotonic()+5)
         with self.assertRaises(ValueError):
-            c.execute(["/bin/false"], {}, self.root, time.monotonic()+5)
+            c.execute(["/bin/sh", "-c", "exit 1"], {}, self.root, time.monotonic()+5)
         for raw in ["", "broken", "[]", "{}"]:
             with self.assertRaises(ValueError):
                 c.probe("node", "26", lambda cmd: raw)

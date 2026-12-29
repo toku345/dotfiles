@@ -2,6 +2,12 @@
 
 言語ランタイムと provenance 付き CLI は mise で管理します。方針の根拠は [ADR 0041](adr/0041-mise-for-cli-and-runtime-management.md)、Homebrew 側は [homebrew-update.md](homebrew-update.md) を参照してください。
 
+## グローバルとプロジェクトの使い分け
+
+日常的に複数のリポジトリで使う Node.js、Python、Bun、gh、jq、actionlint をグローバルで管理します。Ruby、Java、Zig、Deno、pinact、Trivy は必要なプロジェクトの `mise.toml` などで指定し、Biome や Lefthook はプロジェクトの開発依存に含めます。
+
+管理対象を減らすときは `config.toml` と `mise.lock` を一緒に反映し、ホームで `mise ls --current` と `mise ls --missing` を確認します。既存のインストールや shims は残ります。コマンドの有無だけでは使用する版を判断できないので、プロジェクト内で `mise which <ツール名>` も確認してください。
+
 ## 管理ファイル
 
 | source (chezmoi) | target | 内容 |
@@ -17,7 +23,7 @@
 
 [ADR 0044](adr/0044-mise-update-notifications.md) に基づき、mise の公開日情報から選んだ更新候補を公開 Issue にまとめる。対象は global の全ツール。通知を受けたら dotfiles で Codex の `$tool-update` または Claude Code の `/tool-update` を実行し、最新の候補と実際の公開日時を確認する。更新や見送りの判断を終えたら自分で Issue を閉じる。
 
-1. main 反映後、Actions → Mise update notification → Run workflow で main を選ぶ。まず公開チェックをオフにして Summary で所要時間、全ツールの現在版と選出版、投稿予定を確認する。初回は Ubuntu x64 で全14件の照合が成功し、ローカル調査で比較できなかった Ruby と Biome の選出版も確認できるまで公開しない。
+1. main 反映後、Actions → Mise update notification → Run workflow で main を選ぶ。まず公開チェックをオフにして Summary で所要時間、全ツールの現在版と選出版、投稿予定を確認する。初回は Ubuntu x64 でグローバル設定の全件の照合が成功するまで公開しない。
 2. 公開に合意したらチェックをオンにして Run workflow から main で新しく実行する。毎回収集し直すので候補は変わり得る。候補があるときに Issue、担当者 toku345、通知の受信、同じ候補で新しく実行しても投稿されないことを確認する。
 3. 現在は手動起動のみ。通知検証後、別途合意して別 PR で毎週月曜 9:17 JST（UTC の cron は `17 0 * * 1`）を追加する。その際は schedule でも公開ジョブが動くように手動入力の判定を変更し、プレビューを手動起動に限定する。
 
@@ -57,7 +63,7 @@ MISE_CONFIG_DIR="$SRC" MISE_USE_VERSIONS_HOST=false mise lock --global --bump --
 # lock の更新 (全ツール)
 MISE_CONFIG_DIR="$SRC" MISE_USE_VERSIONS_HOST=false mise lock --global --bump
 # lock の更新 (ツールを指定。名前は dry-run の name)
-MISE_CONFIG_DIR="$SRC" MISE_USE_VERSIONS_HOST=false mise lock --global --bump node aqua:biomejs/biome
+MISE_CONFIG_DIR="$SRC" MISE_USE_VERSIONS_HOST=false mise lock --global --bump node aqua:rhysd/actionlint
 
 git -C "$REPO" diff -- private_dot_config/mise/mise.lock
 bats "$REPO/tests/bats/test_mise_policy.bats"
@@ -115,7 +121,7 @@ macOS で一度だけ行います。shell は「mise が PATH にある」「mis
    home で実行するのは、プロジェクト内だと mise がそのプロジェクトの設定を読み、global のツールが入らないまま成功しうるためです。asdf が使う `~/.tool-versions` はこの時点では残し、mise にだけ無視させます (読ませると旧 exact version や mise で管理しない tmux / poetry まで導入しようとします)。失敗したら asdf のまま止めます (shell は切り替わっていません)
 4. 成功したら `~/.tool-versions` を退避する (例: `mv ~/.tool-versions ~/.tool-versions.asdf-backup`)。以後に開いた shell は mise に切り替わります
 5. 普段使うプロジェクトで `mise install` を実行し、要求 version の導入と動作を確認する (mise は asdf の install を再利用しません)
-6. 新しい shell で `mise config ls` / `mise ls --current` の解決元が `~/.config/mise/config.toml` (またはプロジェクトの設定) であること、`java -version` と `echo $JAVA_HOME` が一致すること、fish で `functions -q __mise_env_eval` が失敗する (Homebrew の自動 `mise activate` が止まっている) ことを確認する
+6. 新しい shell で `mise config ls` / `mise ls --current` の解決元が `~/.config/mise/config.toml` (またはプロジェクトの設定) であること、Java を指定したプロジェクトで `mise which java` と `JAVA_HOME` が同じ JDK を指すこと、fish で `functions -q __mise_env_eval` が失敗する (Homebrew の自動 `mise activate` が止まっている) ことを確認する
 7. 移行できていないプロジェクトは `asdf exec <tool> ...` で一時的に使う
 
 asdf に戻すには `mv ~/.tool-versions.asdf-backup ~/.tool-versions` を実行し、shell を開き直します。
@@ -131,7 +137,7 @@ asdf に戻すには `mv ~/.tool-versions.asdf-backup ~/.tool-versions` を実�
 3. 生 diff、対象の template・modifier・hook を確認後、`chezmoi --source <absolute-source> --exclude=scripts` を使って mise の `config.toml` と `mise.lock` だけを diff・dry-run する。親ディレクトリの mode も確認し、manifest の再照合・明示合意後にこの2ファイルだけを apply する。`~/.bashrc` は旧版のまま保持する
 4. home で `mise config ls` の解決元を確認して `mise install` を実行する。`mise ls --missing` の正常終了と不足ゼロ、`mise exec -- <command>` による全ツールの実体・version と lock の一致、配置した設定と source の一致を確認する
 5. 使用するプロジェクトでは設定・hook・導入予定を確認し、想定外のツールがないことを確かめてから `mise install` する。管理ファイルは変更しない。例: zig-keyboard-lab の Zig 0.15.1、briefer の Bun 1.3.9。exact request は cooldown の対象外なので指定内容もレビューする
-6. 全導入・検証の成功後、manifest と適用先を再照合し、`~/.bashrc` だけを diff・dry-run・明示合意後に apply する。新規の対話/login bash と非対話の子 bash で解決元と version を確認する。mise shims が入り asdf shims が外れること、Homebrew Bash の優先と対話プロンプト後の `JAVA_HOME` を確認する
+6. 全導入・検証の成功後、manifest と適用先を再照合し、`~/.bashrc` だけを diff・dry-run・明示合意後に apply する。新規の対話/login bash と非対話の子 bash で解決元と version を確認する。mise shims が入り asdf shims が外れること、Homebrew Bash の優先と Java を指定したプロジェクトでの対話プロンプト後の `JAVA_HOME` を確認する
 
 各 apply は対象パスを明示し、読み返しと source との差分で結果を検証します。同じ範囲を承認済みなら再確認は不要ですが、source の manifest が変われば再レビュー・再合意します。merge は検証 apply の前提ではありません。
 

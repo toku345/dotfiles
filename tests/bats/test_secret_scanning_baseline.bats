@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck shell=bash
 
-bats_require_minimum_version 1.5.0
+bats_require_minimum_version 1.7.0
 load test_helper_bash5
 
 setup() {
@@ -12,12 +12,20 @@ setup() {
   STUB_DIR="$BATS_TEST_TMPDIR/stubs"
   mkdir -p "$STUB_DIR"
   ln -s "$BASH5_BIN" "$STUB_DIR/bash"
+  export HOME="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$HOME/.local/bin"
+  cp "$REPO_ROOT/dot_local/bin/executable_scan-staged-secrets" "$HOME/.local/bin/scan-staged-secrets"
+  chmod +x "$HOME/.local/bin/scan-staged-secrets"
   export REPO_ROOT PRE_COMMIT_HOOK REPO_AUDIT STUB_DIR
 }
 
 write_gitleaks_stub() {
   cat > "$STUB_DIR/gitleaks" <<'STUB'
 #!/usr/bin/env bash
+if [[ "$*" == version ]]; then
+  printf '%s\n' "${GITLEAKS_STUB_VERSION-8.20.0}"
+  exit "${GITLEAKS_VERSION_STATUS:-0}"
+fi
 printf '%s\n' "$*" >> "${GITLEAKS_STUB_LOG:?}"
 exit "${GITLEAKS_STUB_STATUS:-0}"
 STUB
@@ -124,23 +132,46 @@ STUB
 }
 
 @test "pre-commit hook warns and exits 0 when gitleaks is missing" {
-  run --separate-stderr env PATH="/usr/bin:/bin" "$BASH5_BIN" "$PRE_COMMIT_HOOK"
+  run --separate-stderr env PATH="$STUB_DIR" /bin/sh "$PRE_COMMIT_HOOK"
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"gitleaks not on PATH; skipping local secret scan"* ]]
   [[ "$stderr" == *"Ensure this repo has CI or push protection configured separately"* ]]
 }
 
-@test "pre-commit hook delegates to gitleaks protect with staged scan flags" {
+@test "pre-commit hook delegates to gitleaks git with staged scan flags" {
   write_gitleaks_stub
   local log="$BATS_TEST_TMPDIR/gitleaks.log"
 
   run env \
     PATH="$STUB_DIR:/usr/bin:/bin" \
     GITLEAKS_STUB_LOG="$log" \
-    "$BASH5_BIN" "$PRE_COMMIT_HOOK"
+    /bin/sh "$PRE_COMMIT_HOOK"
 
   [ "$status" -eq 0 ]
-  [ "$(cat "$log")" = "protect --staged --redact --no-banner" ]
+  [ "$(cat "$log")" = "git --pre-commit --staged --redact --no-banner" ]
+  run -42 env PATH="$STUB_DIR:/usr/bin:/bin" GITLEAKS_STUB_LOG="$log" GITLEAKS_STUB_STATUS=42 /bin/sh "$PRE_COMMIT_HOOK"
+}
+
+@test "pre-commit warns without scanning on old or unidentified gitleaks builds" {
+  write_gitleaks_stub
+  local log="$BATS_TEST_TMPDIR/gitleaks.log" version
+  for version in 8.16.0 8.19.3 v8.9.1 "version is set by build process" ""; do
+    run -0 --separate-stderr env PATH="$STUB_DIR:/usr/bin:/bin" GITLEAKS_STUB_LOG="$log" \
+      GITLEAKS_STUB_VERSION="$version" /bin/sh "$PRE_COMMIT_HOOK"
+    [[ "$stderr" == *"skipping local secret scan"*8.20.0* ]]
+    [ ! -e "$log" ]
+  done
+}
+
+@test "pre-commit propagates version failures and staged findings without retries" {
+  write_gitleaks_stub
+  local log="$BATS_TEST_TMPDIR/gitleaks.log"
+  run -23 env PATH="$STUB_DIR:/usr/bin:/bin" GITLEAKS_STUB_LOG="$log" \
+    GITLEAKS_VERSION_STATUS=23 /bin/sh "$PRE_COMMIT_HOOK"
+  [ ! -e "$log" ]
+  run -1 env PATH="$STUB_DIR:/usr/bin:/bin" GITLEAKS_STUB_LOG="$log" \
+    GITLEAKS_STUB_VERSION=v8.30.1 GITLEAKS_STUB_STATUS=1 /bin/sh "$PRE_COMMIT_HOOK"
+  [ "$(cat "$log")" = "git --pre-commit --staged --redact --no-banner" ]
 }
 
 @test "refute_grep propagates grep errors" {

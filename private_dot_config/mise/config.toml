@@ -26,17 +26,9 @@ credential_command = 'gh auth token --hostname "$MISE_CREDENTIAL_HOST"'
 # Runtimes
 node = "26"
 python = "3.14"
-ruby = "3.4"
-java = "temurin-21"
-zig = "0.16"
 bun = "1"
-deno = "2"
 
 # CLIs with provenance on all locked platforms
 "aqua:cli/cli" = "latest"
 "aqua:jqlang/jq" = "latest"
 "aqua:rhysd/actionlint" = "latest"
-"aqua:evilmartians/lefthook" = "latest"
-"aqua:suzuki-shunsuke/pinact" = "latest"
-"aqua:biomejs/biome" = "latest"
-"aqua:aquasecurity/trivy" = "latest"
