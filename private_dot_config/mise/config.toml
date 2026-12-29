@@ -29,6 +29,5 @@ python = "3.14"
 bun = "1"
 
 # CLIs with provenance on all locked platforms
-"aqua:cli/cli" = "latest"
 "aqua:jqlang/jq" = "latest"
 "aqua:rhysd/actionlint" = "latest"
