@@ -714,7 +714,7 @@ gh auth status -h github.com --active
 
 **git credential helper (macOS)**
 
-期限付き token は `osxkeychain` に保存すると切れるので、git が gh から都度受け取る。helper は chezmoi 管理外の `~/.config/git/config.local` に置く。`gh auth setup-git` や、`gh auth login` / `refresh` の対話で git 認証を許可すると、chezmoi 管理の `~/.config/git/config` に書き込まれるので、削除して次の設定に揃える。gh は Homebrew のものを絶対パスで指定する (mise の shim は作業ディレクトリで版が変わり、未 install だと別の gh に落ちる)。mise への一本化は [#528](https://github.com/toku345/dotfiles/issues/528)。headless Linux は SSH を使う ([headless-linux-auth-setup.md](headless-linux-auth-setup.md))。
+期限付き token は `osxkeychain` に保存すると切れるので、git が gh から都度受け取る。helper は chezmoi 管理外の `~/.config/git/config.local` に置く。`gh auth setup-git` や、`gh auth login` / `refresh` の対話で git 認証を許可すると、chezmoi 管理の `~/.config/git/config` に書き込まれるので、削除して次の設定に揃える。gh は Homebrew のものを絶対パスで指定する (mise の shim は作業ディレクトリで版が変わり、未 install だと別の gh に落ちる)。[Homebrew 版への移行](mise.md#gh-の移行)後もこの指定を維持する。headless Linux は SSH を使う ([headless-linux-auth-setup.md](headless-linux-auth-setup.md))。
 
 ```bash
 for host in github.com gist.github.com; do

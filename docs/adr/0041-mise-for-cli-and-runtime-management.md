@@ -19,12 +19,13 @@ Accepted (2026-11-05). Extends [ADR 0026](0026-development-update-policy.md). Pa
    | 分類 | macOS | Linux |
    | --- | --- | --- |
    | 言語ランタイム本体 (プロジェクトごとに version を切り替える) | mise | mise (同じ lock) |
-   | provenance 付きの単体 CLI | mise | mise |
+   | GitHub CLI (`gh`) | Homebrew | Ubuntu は Linuxbrew 撤去まで Linuxbrew |
+   | その他の provenance 付きの単体 CLI | mise | mise |
    | 言語ツールチェーンのマネージャ (rustup, ghcup, opam, uv) | Homebrew | distro package → mise (provenance あり) → 公式 installer |
    | ライブラリ・基盤・provenance のない CLI | Homebrew | apt / pacman |
 
    macOS では公式 installer があっても Homebrew を優先する (公式 Core の Bottle attestation が使えるため。[ADR 0026](0026-development-update-policy.md) の通常更新手順に従う)。ツールチェーンのマネージャは自身が compiler や package の version を管理するので、本体はローリングで足りる。
-2. CLI を mise に載せる条件は「`mise.lock` の全 platform (`macos-arm64`, `linux-x64`, `linux-arm64`) に `provenance` が記録されること」とする。`aqua:owner/repo` で backend を固定する。checksum のみの CLI は Homebrew に残す。ランタイムは project ごとの切り替えという機能上の必要があるため、この条件の対象外とする (lock の checksum で再取得時の改ざんは検出する)。
+2. [#528](https://github.com/toku345/dotfiles/issues/528) で `gh` は provenance があっても mise の管理対象から外す。Homebrew の Bottle 来歴検証と mise 自身の GitHub 認証に使うため、mise の導入前や shim が壊れたときも利用できるようにする。Ubuntu での公式 apt への移行準備は [#463](https://github.com/toku345/dotfiles/issues/463) で扱う。その他の CLI を mise に載せる条件は「`mise.lock` の全 platform (`macos-arm64`, `linux-x64`, `linux-arm64`) に `provenance` が記録されること」とする。`aqua:owner/repo` で backend を固定する。checksum のみの CLI は Homebrew に残す。ランタイムは project ごとの切り替えという機能上の必要があるため、この条件の対象外とする (lock の checksum で再取得時の改ざんは検出する)。
 3. global config (`~/.config/mise/config.toml`) は chezmoi で管理し、CLI は `"latest"`、ランタイムは prefix (`node = "26"` など) で書く。exact version は書かない (cooldown を素通りするため)。`mise.lock` も chezmoi で commit し、どのマシンも同じ version・checksum を使う。
 4. 安全設定: `minimum_release_age = "48h"`、`locked = true` と `locked_scopes = ["global"]` (lock のない既存プロジェクトを壊さない)、`locked_verify_provenance = true`、`auto_install` / `exec_auto_install` / `not_found_auto_install` を false (git hook・sandbox・非対話での暗黙ダウンロードを防ぐ)。`.ruby-version` / `.python-version` / `.nvmrc` 等を使う既存プロジェクトのため `idiomatic_version_file_enable_tools = ["node", "python", "ruby"]` とする。
 5. 更新は `MISE_CONFIG_DIR=<source>/private_dot_config/mise mise lock --global --bump` で chezmoi source 側の lock を更新し、lock の差分をレビューして commit する。他マシンは apply で lock を受け取り、`mise install` を明示実行する (chezmoi script では install しない)。lock の差分で既存 CLI の `provenance` が消えた場合は更新を止める。

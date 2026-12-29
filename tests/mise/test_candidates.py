@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+import tomllib
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
@@ -19,6 +20,17 @@ RUN = ["123", "1", "head"]
 def snapshot(date="2026-12-17", version="26.15.1", start=NOW):
     return dict(started=start.isoformat(), run=RUN.copy(),
                 rows=[["node", "26.13.1", version, version, date]])
+
+
+class GlobalInventory(unittest.TestCase):
+    def test_gh_provides_credentials_but_is_not_managed_by_mise(self):
+        root = Path(__file__).resolve().parents[2] / "private_dot_config/mise"
+        # inventory checks that the config and lock contain the same tools.
+        tools = c.inventory(root)
+        self.assertTrue({"gh", "aqua:cli/cli"}.isdisjoint(tools), list(tools))
+        config = tomllib.loads((root / "config.toml").read_text())
+        self.assertEqual(config["settings"]["github"]["credential_command"],
+                         'gh auth token --hostname "$MISE_CREDENTIAL_HOST"')
 
 
 class Collection(unittest.TestCase):

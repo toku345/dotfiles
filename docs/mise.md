@@ -1,12 +1,43 @@
 # mise 運用手順
 
-言語ランタイムと provenance 付き CLI は mise で管理します。方針の根拠は [ADR 0041](adr/0041-mise-for-cli-and-runtime-management.md)、Homebrew 側は [homebrew-update.md](homebrew-update.md) を参照してください。
+認証と Bottle の来歴検証を支える `gh` は Homebrew で管理し、mise からその認証を利用します。方針の根拠は [ADR 0041](adr/0041-mise-for-cli-and-runtime-management.md)、Homebrew 側は [homebrew-update.md](homebrew-update.md) を参照してください。
 
 ## グローバルとプロジェクトの使い分け
 
-日常的に複数のリポジトリで使う Node.js、Python、Bun、gh、jq、actionlint をグローバルで管理します。Ruby、Java、Zig、Deno、pinact、Trivy は必要なプロジェクトの `mise.toml` などで指定し、Biome や Lefthook はプロジェクトの開発依存に含めます。
+日常的に複数のリポジトリで使う Node.js、Python、Bun、jq、actionlint をグローバルで管理します。Ruby、Java、Zig、Deno、pinact、Trivy は必要なプロジェクトの `mise.toml` などで指定し、Biome や Lefthook はプロジェクトの開発依存に含めます。
 
 管理対象を減らすときは `config.toml` と `mise.lock` を一緒に反映し、ホームで `mise ls --current` と `mise ls --missing` を確認します。既存のインストールや shims は残ります。コマンドの有無だけでは使用する版を判断できないので、プロジェクト内で `mise which <ツール名>` も確認してください。
+
+## gh の確認
+
+macOS ARM64 は `/opt/homebrew/bin/gh`、Ubuntu x64・ARM64 は Linuxbrew 撤去まで `/home/linuxbrew/.linuxbrew/bin/gh` を使います。次は Bash の例です。`brew --prefix` が想定と異なる場合は先に Homebrew の選択を確認してください。
+
+```bash
+prefix="$(brew --prefix)"
+type -a gh
+ls -l "$prefix/bin/gh"
+"$prefix/bin/gh" --version
+"$prefix/bin/gh" auth status --hostname github.com --active
+```
+
+リンク先がその Homebrew の `Cellar/gh` 配下で、意図したアカウントで認証できることを確認します。新規端末で未ログインなら `"$prefix/bin/gh" auth login -h github.com --expiring` を実行し、[トークンと Git 認証の確認](security.md#github-cli-token)を済ませます。既存端末では認証情報を消したり再発行したりせず、通信・権限・選択中のアカウントを確認します。実体や認証を確認できなければ移行や更新は止めます。
+
+## gh の移行
+
+既存端末で mise の設定を反映する前に、まず手順 1〜3 を行います。新規端末は[新しいマシン](#新しいマシン)に進んでください。
+
+1. [gh の確認](#gh-の確認)を行い、現在の `gh --version` と比較します。Homebrew 版が古い場合は必要な機能や修正を確認し、更新の要否を判断します。shim が先に見つかる間は上記の `prefix` を設定した専用の Bash で `export PATH="$prefix/bin:$PATH"` を実行し、`type -a gh` で確認します。mise の `credential_command` も PATH から `gh` を探すためです。必要ならこのシェルで先に[利用者が手動更新](homebrew-update.md#高権限cli)し、認証を再確認します。手順 5 までこのシェルを使います。
+2. ホームで `mise ls --installed aqua:cli/cli` を確認します。利用中のプロジェクトの mise 設定や `.tool-versions`、`mise which gh` も調べ、別の用途で mise 版が必要な場合や共有状況が不明な場合は止めます。
+3. 他の更新作業を止め、本人だけが読める場所に `~/.config/mise/{config.toml,mise.lock}` と下記の mise データを元の場所に残したままバックアップします。存在しなかったものも記録し、権限とリンクを保ちます。以下は標準のデータディレクトリ `~/.local/share/mise` からの相対パスです。配置が異なる場合は実際のパスを確認します。
+   - `installs/aqua-cli-cli` 全体と `shims/gh`。実体や所有元が想定外なら止めます。
+   - `installs/.mise-installs.toml` と、比較用に他のインストールのリンク一覧・shim 一覧。
+4. [適用手順](../AGENTS.md#chezmoi-operations)に従い、source を明示して設定と lock の2ファイルだけを diff・dry-run し、承認後に `--exclude=scripts` で反映して読み返します。`DOTFILES_INSTALL_PACKAGES` は設定しません。両ファイルが揃う前に失敗した場合も復旧手順に進みます。
+5. 手順 2 の各版について `mise uninstall --dry-run aqua:cli/cli@2.108.0`（版は実際の値）で対象を照合します。全版が不要で、`installs/aqua-cli-cli` がその実体と専用の管理情報だけを含む通常のディレクトリなら、同じファイルシステム上で `installs` の外にある本人専用の退避先に、未使用の名前でディレクトリごと移し、`mise reshim` を実行します。既に実体がなければ再生成だけ行います。`shims/gh` が消えたことと、他のツールのリンク・shim が変わっていないことを確認します。差分が想定外なら復旧に進みます。
+6. 一時的な PATH を継承しない新しいログインシェルと、普段の更新コマンドを起動する非対話環境の両方で `type -a gh`、`gh --version`、`gh auth status --hostname github.com --active` を実行し、手順 1 の実体・版・アカウントと照合します。ホームで `mise ls --current` と `mise ls --missing` を確認します。[mise の候補確認](#更新-lock-の-bump)で認証連携を、[通常の更新](homebrew-update.md)で公式 Core Bottle の来歴検証が有効で成功したことを確認します。更新の終了コードだけで判断せず、検証の証跡が取れなければ未確認とします。確認が済むまで退避内容を保持します。
+
+**退避する理由**　Ubuntu ARM64 の mise 2026.12.5 では、`mise uninstall aqua:cli/cli@2.103.3` が別ツールの `installs/aqua-suzuki-shunsuke-pinact/global` リンクも削除しました。dry-run にはこの変更が出ません。版指定でも本実行は避け、一括削除や他ツールの整理は行いません。
+
+**途中で失敗した場合**　shim が使えなくても `"$prefix/bin/gh"` で認証を確認できます。設定と lock を退避時の組に戻し、移動したディレクトリを元の位置に戻します。新しいファイルがあれば上書きせず差分を確認します。`installs/.mise-installs.toml` が変わった場合は `[aqua-cli-cli]` 節だけを元に戻します。`mise reshim` 後にリンクと shim を退避時と比較し、再生成できなかったものは退避から復元します。新しいシェルで移行前の実体・版・認証を確認し、原因が解消するまで設定の再適用を保留します。
 
 ## 管理ファイル
 
@@ -185,6 +216,6 @@ Linux arm64 の mise 2026.12.5 で、一時 HOME とダミーのツールを使�
 
 ## 新しいマシン
 
-chezmoi は mise を導入しません。[初期導入](../README.md#2-bootstrap-the-dotfiles) → `gh auth login -h github.com --expiring` ([security.md の GitHub CLI Token](security.md#github-cli-token)) → `brew install mise` → `cd ~` → `mise install` の順に実行してください。gh は bootstrap が Homebrew で導入済みです (mise の gh とは別。bootstrap に必要なので Homebrew の gh は残します)。apply で `~/.homebrew/brew.env` が配置されるので、mise は attestation 検証付きで入ります。`~/.tool-versions` のないマシンでは、`mise install` で shims ができた時点で shell が mise に切り替わります。途中で失敗しても切り替わるため、`mise ls --missing` で何も表示されないことを確認してください。
+[初期導入](../README.md#2-bootstrap-the-dotfiles)で Homebrew 版 `gh` が入ります。[実体と認証](#gh-の確認)を確認したら、`brew install mise` → `cd ~` → `mise install` の順に実行し、再度 `type -a gh` で Homebrew 版が選ばれることを確かめます。apply で `~/.homebrew/brew.env` が配置されるので、mise は attestation 検証付きで入ります。`~/.tool-versions` のないマシンでは、`mise install` で shims ができた時点で shell が mise に切り替わります。途中で失敗しても切り替わるため、`mise ls --missing` で何も表示されないことを確認してください。
 
 既存 Linux の移行ではこの新規マシン向け順序を使わず、上記の二段階適用を使ってください。

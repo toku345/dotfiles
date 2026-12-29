@@ -32,7 +32,7 @@ DOTFILES_INSTALL_PACKAGES=1 chezmoi apply
 ```
 
 新規端末でのみ、上のコマンドに `DOTFILES_INSTALL_PACKAGES=1` を付けます。通常は
-未設定のままにしてください。既存端末では、[direnv からの移行](docs/mise.md#direnv-からの移行)
+未設定のままにしてください。初期導入後は [Homebrew 版 gh の確認](docs/mise.md#gh-の確認)を行います。既存端末では設定反映前に [gh の移行](docs/mise.md#gh-の移行)と[direnv からの移行](docs/mise.md#direnv-からの移行)
 を確認してからシェル設定を反映してください。
 
 `setup.sh` installs a dedicated Python with uv and prepares the locked config
