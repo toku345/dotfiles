@@ -2,7 +2,7 @@
 
 この手順書は、未確認の更新を普段使いの環境へ偶然取り込まず、通常更新の内容を確認し、選んだパッケージをまとめて更新するためのものです。方針の根拠は [ADR 0026](adr/0026-development-update-policy.md)、開発環境全体のセキュリティ方針は [security.md](security.md) を参照してください。
 
-言語ランタイムと、lock に provenance が記録される CLI は mise で管理します ([mise.md](mise.md)、[ADR 0041](adr/0041-mise-for-cli-and-runtime-management.md))。Homebrew にはライブラリ・基盤・Cask・checksum のみの CLI、言語ツールチェーンのマネージャ (rustup, ghcup, opam, uv) が残ります。仕事でだけ使うツール (terraform、tflint など) はこの repo では配らず、会社プロジェクトの `mise.toml`、または仕事用のマシンで個別に管理します。
+GitHub CLI (`gh`) は認証と Bottle の来歴検証を支えるため Homebrew で管理します。言語ランタイムと、`gh` を除く provenance 付き CLI は mise で管理します ([mise.md](mise.md)、[ADR 0041](adr/0041-mise-for-cli-and-runtime-management.md))。Homebrew にはライブラリ・基盤・Cask・checksum のみの CLI、言語ツールチェーンのマネージャ (rustup, ghcup, opam, uv) が残ります。仕事でだけ使うツール (terraform、tflint など) はこの repo では配らず、会社プロジェクトの `mise.toml`、または仕事用のマシンで個別に管理します。
 
 ## 管理設定
 
@@ -76,7 +76,7 @@ HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade --cask --no-quit --skip-cask-deps ras
 
 ### dry-run 前に gh を確認する
 
-dry-run の前に、Homebrew が参照する PATH または prefix の `opt/gh/bin` / `bin` に実行可能な `gh` があり、その `gh` で `gh auth status --hostname github.com` が成功することを確認します。Bottle 来歴検証が有効なとき、Homebrew は Cask だけを指定しても `gh` を探し、見つからなければ dry-run 中にも導入する場合があります。実行可能な `gh` と認証を確認できなければ、どちらの dry-run も見合わせます。
+dry-run の前に、[Homebrew 版の確認](mise.md#gh-の確認)を行い、更新環境の PATH でも同じ実体が選ばれ、 `gh auth status --hostname github.com` が成功することを確認します。Bottle 来歴検証が有効なとき、Homebrew は Cask だけを指定しても `gh` を探し、見つからなければ dry-run 中にも導入する場合があります。実行可能な `gh` と認証を確認できなければ、どちらの dry-run も見合わせます。
 
 sandbox 内で認証情報を読めない、未ログインと表示される、または DNS やソケット接続が拒否される場合は、通常の承認手順で同じ `gh` を sandbox 外から一度だけ確認します。接続拒否とトークン無効が併記されても、失効とは断定しません。認証が成功した環境で Homebrew の管理設定と `gh` の実体を確認し、dry-run と承認済みの更新もそこで行います。許可が得られない場合や認証を確認できない場合は、dry-run を見送って理由を伝えます。
 
@@ -248,7 +248,9 @@ brew reinstall <dependent>
 
 更新前にrelease notes、publisher、version、変更範囲を確認します。pinする場合は少なくとも四半期ごとにsecurity updateを確認し、長期間放置しません。`git`、`curl`、`openssl`、`ca-certificates`などのsecurity-sensitive libraryは長期pinしません。
 
-Homebrew で `gh` を更新する場合は、事前に `brew verify gh` で候補の Bottle を検証します。Homebrew は通常の Bottle 来歴検証で、検証に使う `gh` 自身を除外します。終了コードが `0` で、使用する候補版と対象プラットフォームの Bottle について `has a valid attestation` と表示されたことを確認します。検証の成否にかかわらず `brew developer off` で developer mode を戻し、検証と復帰がともに成功してから更新します。
+`gh` は mise の更新通知には出ません。利用者が `brew update` 後の `brew outdated --formula --verbose` で新版を確認し、上記の個別判断と[認証確認](#dry-run-前に-gh-を確認する)を経て `HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade --dry-run --formula gh` で候補と依存を確認します。
+
+更新前に `brew verify gh` で候補の Bottle を検証します。Homebrew は通常の Bottle 来歴検証で、検証に使う `gh` 自身を除外します。終了コードが `0` で、使用する候補版と対象プラットフォームの Bottle について `has a valid attestation` と表示されたことを確認します。検証の成否にかかわらず `brew developer off` で developer mode を戻し、検証と復帰がともに成功し、直前の dry-run で予定が変わっていない場合だけ、利用者が `HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade --formula gh` を実行します。変更があれば候補の確認からやり直します。更新後は検証した版との一致、認証、リンクを確認します。
 
 ## Cask
 
@@ -361,7 +363,7 @@ HOMEBREW_NO_VERIFY_ATTESTATIONS=1 brew upgrade gh
 HOMEBREW_NO_VERIFY_ATTESTATIONS=1 brew reinstall gh
 ```
 
-復旧後は`gh auth login -h github.com --expiring`を実行して[security.md の GitHub CLI Token](security.md#github-cli-token)の完了条件を確認し、`brew verify gh`で事後検証します。検証後は成功・失敗にかかわらず`brew developer off`でdeveloper modeを戻します。`HOMEBREW_NO_VERIFY_ATTESTATIONS=1`による一時無効化はこの復旧操作や障害切り分けに限定し、他Formulaの通常更新を通す目的では使用しません。
+復旧後は`gh auth login -h github.com --expiring`を実行して[security.md の GitHub CLI Token](security.md#github-cli-token)の完了条件を確認し、`brew verify gh` で現在の候補 Bottle を確認します。この操作でインストール済みの実体の来歴までは証明できません。検証後は成功・失敗にかかわらず`brew developer off`でdeveloper modeを戻します。`HOMEBREW_NO_VERIFY_ATTESTATIONS=1`による一時無効化はこの復旧操作や障害切り分けに限定し、他Formulaの通常更新を通す目的では使用しません。
 
 ## Homebrew developer modeからの移行
 

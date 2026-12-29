@@ -168,7 +168,7 @@ git push backup main
    DOTFILES_INSTALL_PACKAGES=1 chezmoi apply
    ```
 
-   既存端末で設定だけを復元する場合はこの変数を付けず、[direnv からの移行](mise.md#direnv-からの移行) を確認してから対象を限定し、`--exclude=scripts` を付けます。
+   既存端末で設定だけを復元する場合はこの変数を付けず、[gh の移行](mise.md#gh-の移行)と[direnv からの移行](mise.md#direnv-からの移行) を確認してから対象を限定し、`--exclude=scripts` を付けます。
 
    適用後は `~/.homebrew/brew.env` によりBottle attestationが有効になるので、Homebrew を操作する前に手順 4 で gh を認証します。日常の更新は [Homebrew 更新手順](homebrew-update.md) に従います。
 
@@ -176,7 +176,7 @@ git push backup main
 
    headless Linux は、この手順の代わりに [headless-linux-auth-setup.md](headless-linux-auth-setup.md) に従います。
 
-   **gh**: `gh auth login -h github.com --expiring` のあと、`workflow` scope の除去と git credential helper の設定を [security.md の GitHub CLI Token](security.md#github-cli-token) に従って行います。
+   **gh** は [Homebrew 版の実体と認証](mise.md#gh-の確認)を確認し、`workflow` scope の除去と git credential helper の設定を [security.md の GitHub CLI Token](security.md#github-cli-token) に従って行います。
 
    **SSH**: 秘密鍵はディスクに置かず、1Password の SSH agent で管理します。`~/.ssh` には公開鍵だけを置きます。
 
