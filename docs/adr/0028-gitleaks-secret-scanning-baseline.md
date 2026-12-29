@@ -30,7 +30,7 @@ Money Forward's first layer — masking production PII before it can enter a rep
 - Token coverage becomes comprehensive (150+ providers, all GitHub variants) and plan-independent, so private repos finally have a secret gate.
 - The baseline propagates by reference: a caller repo adds one `uses:` line instead of copying YAML, and `repo-security-audit` makes drift across the fleet visible on demand.
 - gitleaks does not detect unstructured PII — acceptable here, since none is present and the age model covers secrets at rest.
-- The local hook is bypassable and silently no-ops when gitleaks is absent; this is deliberate, because CI and push protection are authoritative. Pinned gitleaks/zizmor versions and the embedded checksum require periodic bumps.
+- The local hook warns and skips the scan when Gitleaks is missing, older than 8.20.0, or reports an unrecognized version. Version command failures and nonzero scan results block the commit. CI and push protection remain authoritative. Pinned gitleaks/zizmor versions and the embedded checksum require periodic bumps.
 - gitleaks is in maintenance mode (security patches only) as of 2026-06, with its maintainer focusing on the successor `betterleaks` (same team; not drop-in compatible — different CLI, `.betterleaks.toml`). gitleaks remains stable and security-patched, so there is no near-term breakage risk; migration is tracked in #259.
 
 ## Related

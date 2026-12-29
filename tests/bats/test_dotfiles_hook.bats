@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck shell=bash
 
-bats_require_minimum_version 1.5.0
+bats_require_minimum_version 1.7.0
 
 setup() {
   root=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -158,7 +158,10 @@ apply_fixture() {
   git -C "$src" add example
   printf 'test_token=gh%s%s\n' p "$(printf %s abcdef123456{1..3} | cut -c1-36)" > "$src/example"
   run -0 git -C "$src" hook run pre-commit
-  [[ "$output" != *"not on PATH"* ]]
+  if [[ "$output" == *"Install Gitleaks 8.20.0 or later"* ]]; then
+    skip "real gitleaks requires 8.20.0 or later"
+  fi
+  [[ "$output" != *"skipping local secret scan"* ]]
   git -C "$src" add example
   run -1 git -C "$src" hook run pre-commit
   [[ "$output" == *"leaks found"* ]]
