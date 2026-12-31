@@ -14,6 +14,28 @@
 
 初めてこの設定に移行するときは、lock だけの更新や下記の限定適用の前に、`~/.npmrc` と検証スクリプトも配置済みか確認してください。未配置なら両ファイルを先に個別に [適用](../AGENTS.md#chezmoi-operations) します。スクリプトがないと postinstall が失敗します。
 
+### シェルで使う npm の確認
+
+移行後は新しいシェルを開き、ホームと普段 npm を使う各プロジェクトで次のコマンドを実行します。同じ shim でも、作業ディレクトリによって選ばれる Node.js が変わります。
+
+```sh
+type -a node npm
+mise which node
+mise which npm
+```
+
+`type -a` で node と npm の先頭がそれぞれ mise の shim か、`mise which` で両方の実体がホームで検証した Node.js の `bin` にあるかを確認します。
+
+別の npm を使う場合や解決元を確認できない場合は、依存パッケージを導入する前に、実際の作業ディレクトリで次の値を確認します。移行前の asdf を使い続ける場合や、プロジェクトに独自の `.npmrc` がある場合も同様です。
+
+```sh
+npm --version
+npm config get min-release-age
+npm config get before
+```
+
+npm は **11.10.0 以上**が必須です。`before` が未設定（`null` など）なら `min-release-age` が `7`、日時が設定されているなら現在の 7 日前（前後 6 時間以内）であることを確認します。コマンドが失敗するか条件を満たさない場合は導入を保留し、Node.js の選択と npm の設定を見直してください。
+
 ## gh の確認
 
 macOS ARM64 は `/opt/homebrew/bin/gh`、Ubuntu x64・ARM64 は Linuxbrew 撤去まで `/home/linuxbrew/.linuxbrew/bin/gh` を使います。次は Bash の例です。`brew --prefix` が想定と異なる場合は先に Homebrew の選択を確認してください。
@@ -37,7 +59,7 @@ ls -l "$prefix/bin/gh"
 3. 他の更新作業を止め、本人だけが読める場所に `~/.config/mise/{config.toml,mise.lock}` と下記の mise データを元の場所に残したままバックアップします。存在しなかったものも記録し、権限とリンクを保ちます。以下は標準のデータディレクトリ `~/.local/share/mise` からの相対パスです。配置が異なる場合は実際のパスを確認します。
    - `installs/aqua-cli-cli` 全体と `shims/gh`。実体や所有元が想定外なら止めます。
    - `installs/.mise-installs.toml` と、比較用に他のインストールのリンク一覧・shim 一覧。
-4. [適用手順](../AGENTS.md#chezmoi-operations)に従い、source を明示して設定と lock の2ファイルだけを diff・dry-run し、承認後に `--exclude=scripts` で反映して読み返します。`DOTFILES_INSTALL_PACKAGES` は設定しません。両ファイルが揃う前に失敗した場合も復旧手順に進みます。
+4. [npm の検証](#npm-の検証)に従って `~/.npmrc` と検証スクリプトの配置を先に確認します。[適用手順](../AGENTS.md#chezmoi-operations)に従い、source を明示して設定と lock の2ファイルだけを diff・dry-run し、承認後に `--exclude=scripts` で反映して読み返します。`DOTFILES_INSTALL_PACKAGES` は設定しません。両ファイルが揃う前に失敗した場合も復旧手順に進みます。
 5. 手順 2 の各版について `mise uninstall --dry-run aqua:cli/cli@2.108.0`（版は実際の値）で対象を照合します。全版が不要で、`installs/aqua-cli-cli` がその実体と専用の管理情報だけを含む通常のディレクトリなら、同じファイルシステム上で `installs` の外にある本人専用の退避先に、未使用の名前でディレクトリごと移し、`mise reshim` を実行します。既に実体がなければ再生成だけ行います。`shims/gh` が消えたことと、他のツールのリンク・shim が変わっていないことを確認します。差分が想定外なら復旧に進みます。
 6. 一時的な PATH を継承しない新しいログインシェルと、普段の更新コマンドを起動する非対話環境の両方で `type -a gh`、`gh --version`、`gh auth status --hostname github.com --active` を実行し、手順 1 の実体・版・アカウントと照合します。ホームで `mise ls --current` と `mise ls --missing` を確認します。[mise の候補確認](#更新-lock-の-bump)で認証連携を、[通常の更新](homebrew-update.md)で公式 Core Bottle の来歴検証が有効で成功したことを確認します。更新の終了コードだけで判断せず、検証の証跡が取れなければ未確認とします。確認が済むまで退避内容を保持します。
 
@@ -171,7 +193,7 @@ asdf に戻すには `mv ~/.tool-versions.asdf-backup ~/.tool-versions` を実�
 
 1. 現在の `~/.bashrc`、mise 設定、親ディレクトリの権限・symlink・不在状態を source 外へ保存する。source の絶対パス・HEAD とファイルの path/type/mode/hash/symlink を manifest に記録する
 2. `gh auth status` と Homebrew の attestation 検証が有効なことを確認し、対象・依存への影響に合意して `brew install mise` を実行する。`mise lock --help` と source の設定を使った `mise settings ls` で必要機能を確認する。検証の無効化や別 installer への迂回はしない
-3. 生 diff、対象の template・modifier・hook を確認後、`chezmoi --source <absolute-source> --exclude=scripts` を使って mise の `config.toml` と `mise.lock` だけを diff・dry-run する。親ディレクトリの mode も確認し、manifest の再照合・明示合意後にこの2ファイルだけを apply する。`~/.bashrc` は旧版のまま保持する
+3. [npm の検証](#npm-の検証)に従って `~/.npmrc` と検証スクリプトの配置を先に確認する。生 diff、対象の template・modifier・hook を確認後、`chezmoi --source <absolute-source> --exclude=scripts` を使って mise の `config.toml` と `mise.lock` だけを diff・dry-run する。親ディレクトリの mode も確認し、manifest の再照合・明示合意後にこの2ファイルだけを apply する。`~/.bashrc` は旧版のまま保持する
 4. home で `mise config ls` の解決元を確認して `mise install` を実行する。`mise ls --missing` の正常終了と不足ゼロ、`mise exec -- <command>` による全ツールの実体・version と lock の一致、配置した設定と source の一致を確認する
 5. 使用するプロジェクトでは設定・hook・導入予定を確認し、想定外のツールがないことを確かめてから `mise install` する。管理ファイルは変更しない。例: zig-keyboard-lab の Zig 0.15.1、briefer の Bun 1.3.9。exact request は cooldown の対象外なので指定内容もレビューする
 6. 全導入・検証の成功後、manifest と適用先を再照合し、`~/.bashrc` だけを diff・dry-run・明示合意後に apply する。新規の対話/login bash と非対話の子 bash で解決元と version を確認する。mise shims が入り asdf shims が外れること、Homebrew Bash の優先と Java を指定したプロジェクトでの対話プロンプト後の `JAVA_HOME` を確認する

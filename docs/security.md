@@ -354,6 +354,8 @@ For the broader developer-environment update policy covering VS Code extensions,
 All three time-based settings (`min-release-age`, `minimumReleaseAge`, `exclude-newer`) are expressed as **durations**, not absolute dates, so the cooldown window slides automatically — no periodic maintenance is required. If a value blocks a legitimately-needed fresh package, dependency resolution selects an eligible older version when constraints allow; otherwise it fails closed.
 ホームで `mise install` を実行すると、グローバル設定の Node の `postinstall` が導入済みでも同梱の npm を検証します。npm がない場合、11.10.0 未満の場合、実行に失敗した場合、既定の待機期間が 7 日でない場合は install が失敗します。空の一時ディレクトリで確認するため、プロジェクト固有の `.npmrc` は検証対象外です。`chezmoi apply` だけでは検証されません。設定変更後もホームで `mise install` を実行してください。プロジェクトやコマンド単位の例外は下記の隔離した復旧作業に限定します。
 
+自動検証を保証するのは、グローバル設定の Node.js に同梱された npm に限ります。シェルが asdf・Homebrew・apt などの別の npm を選んでいても検出しません。プロジェクトの `mise.toml` や `.nvmrc` で選んだ Node.js ではグローバルの検証が実行されないことがあります。`mise install node@X` でも適用される設定に依存するため、[実際に使う npm とその設定](mise.md#シェルで使う-npm-の確認)を確認してください。
+
 ### Defense scope (what is and isn't blocked)
 
 A few subtleties that are easy to read past in the table above:
