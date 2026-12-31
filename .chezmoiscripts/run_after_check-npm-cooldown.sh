@@ -11,8 +11,12 @@ mise_shims_dir() {
     printf '%s\n' "${MISE_DATA_DIR:-${HOME:-/}/.local/share/mise}/shims"
 }
 
+physical_dir() {
+    CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P
+}
+
 if ! command -v npm >/dev/null 2>&1; then
-    if [ ! -e "${HOME:-}/.tool-versions" ] && [ -x "$(mise_shims_dir)/npm" ]; then
+    if command -v mise >/dev/null 2>&1 && [ ! -e "${HOME:-}/.tool-versions" ] && [ -x "$(mise_shims_dir)/npm" ]; then
         PATH="$(mise_shims_dir):$PATH"
         export PATH
     else
@@ -22,7 +26,10 @@ fi
 
 npm_is_mise_shim() {
     npm_path=$(command -v npm) || return 1
-    [ "$npm_path" = "$(mise_shims_dir)/npm" ]
+    npm_dir=$(dirname -- "$npm_path") || return 1
+    resolved_npm_dir=$(physical_dir "$npm_dir") || return 1
+    resolved_shims_dir=$(physical_dir "$(mise_shims_dir)") || return 1
+    [ "$(basename -- "$npm_path")" = npm ] && [ "$resolved_npm_dir" = "$resolved_shims_dir" ]
 }
 
 mise_node_is_missing() {

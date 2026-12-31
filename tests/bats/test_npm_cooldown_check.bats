@@ -205,11 +205,50 @@ STUB
   [[ "$stderr" == *"npm --version' failed"* ]]
 }
 
+@test "missing node with shims on disk still passes when mise is not on PATH" {
+  write_mise_npm_shim
+
+  run --separate-stderr env \
+    PATH="/usr/bin:/bin" \
+    TMPDIR="$BATS_TEST_TMPDIR" \
+    HOME="$BATS_TEST_TMPDIR/home" \
+    MISE_DATA_DIR="$MISE_DATA_DIR" \
+    "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "mise shim reached through .. or a symlink is still deferred" {
+  write_mise_npm_shim
+  write_mise_stub
+  export MISE_STUB_NODE_MISSING=1
+  mkdir -p "$BATS_TEST_TMPDIR/via-dotdot"
+  ln -s "$MISE_DATA_DIR/shims" "$BATS_TEST_TMPDIR/shims-link"
+
+  run --separate-stderr env \
+    PATH="$BATS_TEST_TMPDIR/via-dotdot/../mise/shims:$STUB_DIR:/usr/bin:/bin" \
+    TMPDIR="$BATS_TEST_TMPDIR" \
+    HOME="$BATS_TEST_TMPDIR/home" \
+    MISE_DATA_DIR="$MISE_DATA_DIR" \
+    "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"mise install"* ]]
+
+  run --separate-stderr env \
+    PATH="$BATS_TEST_TMPDIR/shims-link:$STUB_DIR:/usr/bin:/bin" \
+    TMPDIR="$BATS_TEST_TMPDIR" \
+    HOME="$BATS_TEST_TMPDIR/home" \
+    MISE_DATA_DIR="$MISE_DATA_DIR" \
+    "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"mise install"* ]]
+}
+
 @test "npm shim on disk is checked even when the current shell PATH lacks shims" {
   write_npm_stub
+  write_mise_stub
   cp "$STUB_DIR/npm" "$MISE_DATA_DIR/shims/npm"
-  mkdir -p "$BATS_TEST_TMPDIR/home"
-  export NPM_STUB_VERSION=11.10.0
+  rm -f "$STUB_DIR/npm"
+  export NPM_STUB_VERSION=10.9.0
   export NPM_STUB_MIN_RELEASE_AGE=7
   export NPM_STUB_BEFORE=null
 
@@ -222,7 +261,8 @@ STUB
     NPM_STUB_MIN_RELEASE_AGE="$NPM_STUB_MIN_RELEASE_AGE" \
     NPM_STUB_BEFORE="$NPM_STUB_BEFORE" \
     "$SCRIPT"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"npm cooldown not enforced"* ]]
 }
 
 @test "unparseable npm version blocks apply" {
