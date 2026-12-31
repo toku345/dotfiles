@@ -81,6 +81,52 @@ run_gate() {
   [[ "$stderr" == *"npm --version' failed"* ]]
 }
 
+write_mise_stub() {
+  cat > "$STUB_DIR/mise" <<'STUB'
+#!/usr/bin/env sh
+if [ "$1" = "ls" ] && [ "$2" = "--missing" ]; then
+  if [ "${MISE_STUB_NODE_MISSING:-0}" = 1 ]; then
+    printf '%s\n' "node                   26.15.1 (missing)  ~/.config/mise/config.toml  26"
+  fi
+  exit 0
+fi
+printf '%s\n' "unsupported mise invocation: $*" >&2
+exit 2
+STUB
+  chmod +x "$STUB_DIR/mise"
+}
+
+write_mise_npm_shim() {
+  cat > "$STUB_DIR/npm" <<'STUB'
+#!/usr/bin/env sh
+printf '%s\n' "mise ERROR Tool not installed for shim: npm" >&2
+printf '%s\n' "Missing tool version: core:node@26.15.1" >&2
+printf '%s\n' "Install all missing tools with: mise install" >&2
+exit 1
+STUB
+  chmod +x "$STUB_DIR/npm"
+}
+
+@test "missing pinned node defers npm cooldown check instead of failing apply" {
+  write_mise_npm_shim
+  write_mise_stub
+  export MISE_STUB_NODE_MISSING=1
+
+  run_gate
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"mise install"* ]]
+}
+
+@test "mise shim npm --version failure still blocks when node is not missing" {
+  write_mise_npm_shim
+  write_mise_stub
+  export MISE_STUB_NODE_MISSING=0
+
+  run_gate
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"npm --version' failed"* ]]
+}
+
 @test "unparseable npm version blocks apply" {
   write_npm_stub
   export NPM_STUB_VERSION=not-a-version
