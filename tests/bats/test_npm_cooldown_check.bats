@@ -243,6 +243,29 @@ STUB
   [[ "$stderr" == *"mise install"* ]]
 }
 
+@test "XDG_DATA_HOME shims are recognized when MISE_DATA_DIR is unset" {
+  local xdg_data="$BATS_TEST_TMPDIR/xdg-data"
+  mkdir -p "$xdg_data/mise/shims"
+  cat > "$xdg_data/mise/shims/npm" <<'STUB'
+#!/usr/bin/env sh
+printf '%s\n' "mise ERROR Tool not installed for shim: npm" >&2
+printf '%s\n' "Missing tool version: core:node@26.15.1" >&2
+exit 1
+STUB
+  chmod +x "$xdg_data/mise/shims/npm"
+  write_mise_stub
+  export MISE_STUB_NODE_MISSING=1
+
+  run --separate-stderr env -u MISE_DATA_DIR \
+    PATH="$xdg_data/mise/shims:$STUB_DIR:/usr/bin:/bin" \
+    TMPDIR="$BATS_TEST_TMPDIR" \
+    HOME="$BATS_TEST_TMPDIR/home" \
+    XDG_DATA_HOME="$xdg_data" \
+    "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"mise install"* ]]
+}
+
 @test "npm shim on disk is checked even when the current shell PATH lacks shims" {
   write_npm_stub
   write_mise_stub

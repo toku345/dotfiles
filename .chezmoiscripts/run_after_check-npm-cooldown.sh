@@ -8,7 +8,7 @@ required_patch=0
 required_cooldown_days=7
 
 mise_shims_dir() {
-    printf '%s\n' "${MISE_DATA_DIR:-${HOME:-/}/.local/share/mise}/shims"
+    printf '%s\n' "${MISE_DATA_DIR:-${XDG_DATA_HOME:-${HOME:-/}/.local/share}/mise}/shims"
 }
 
 physical_dir() {
