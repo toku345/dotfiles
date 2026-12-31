@@ -36,14 +36,18 @@ mise_node_is_missing() {
     return 1
 }
 
-npm_version=$(npm --version) || {
-    if npm_is_mise_shim && mise_node_is_missing; then
-        cat >&2 <<'MSG'
+defer_npm_cooldown_check() {
+    cat >&2 <<'MSG'
 npm cooldown check deferred: mise node is not installed yet.
 Run `mise install` in the home directory, then re-run:
   chezmoi apply
 MSG
-        exit 0
+    exit 0
+}
+
+npm_version=$(npm --version) || {
+    if npm_is_mise_shim && mise_node_is_missing; then
+        defer_npm_cooldown_check
     fi
     printf '%s\n' "error: npm is installed, but 'npm --version' failed" >&2
     exit 1
@@ -99,10 +103,16 @@ verify_effective_cooldown() {
     trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
 
     effective_min_release_age=$(cd "$tmpdir" && npm config get min-release-age) || {
+        if (cd "$tmpdir" && npm_is_mise_shim && mise_node_is_missing); then
+            defer_npm_cooldown_check
+        fi
         printf '%s\n' "error: cannot read effective npm min-release-age" >&2
         return 1
     }
     effective_before=$(cd "$tmpdir" && npm config get before) || {
+        if (cd "$tmpdir" && npm_is_mise_shim && mise_node_is_missing); then
+            defer_npm_cooldown_check
+        fi
         printf '%s\n' "error: cannot read effective npm before setting" >&2
         return 1
     }

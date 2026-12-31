@@ -149,6 +149,51 @@ run_shim_gate() {
   [[ "$stderr" == *"npm --version' failed"* ]]
 }
 
+@test "tmpdir npm config failure defers when global mise node is missing" {
+  cat > "$MISE_DATA_DIR/shims/npm" <<'STUB'
+#!/usr/bin/env sh
+case "$1" in
+  --version)
+    printf '%s\n' "11.10.0"
+    ;;
+  config)
+    printf '%s\n' "mise ERROR Tool not installed for shim: npm" >&2
+    printf '%s\n' "Missing tool version: core:node@26.15.1" >&2
+    exit 1
+    ;;
+esac
+STUB
+  chmod +x "$MISE_DATA_DIR/shims/npm"
+  write_mise_stub
+  export MISE_STUB_NODE_MISSING=1
+
+  run_shim_gate
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"mise install"* ]]
+}
+
+@test "tmpdir npm config failure still blocks when mise node is not missing" {
+  cat > "$MISE_DATA_DIR/shims/npm" <<'STUB'
+#!/usr/bin/env sh
+case "$1" in
+  --version)
+    printf '%s\n' "11.10.0"
+    ;;
+  config)
+    printf '%s\n' "npm config failed" >&2
+    exit 1
+    ;;
+esac
+STUB
+  chmod +x "$MISE_DATA_DIR/shims/npm"
+  write_mise_stub
+  export MISE_STUB_NODE_MISSING=0
+
+  run_shim_gate
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"cannot read effective npm min-release-age"* ]]
+}
+
 @test "non-mise npm --version failure still blocks when mise node is missing" {
   write_npm_stub
   write_mise_stub
