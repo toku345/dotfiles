@@ -97,9 +97,10 @@ verify_effective_cooldown() {
   min-release-age=$effective_min_release_age
   before=$effective_before
 
-Remove any default npm config override that disables or replaces the cooldown,
-then re-run:
-  cd ~ && mise install
+Remove any default npm config override that disables or replaces the cooldown.
+Retry the original mise install command from the same directory.
+Keep any mise settings used to select tools, including
+MISE_IGNORED_CONFIG_PATHS if set.
 
 Per-command recovery overrides such as --min-release-age=0 should be used only
 in an isolated throwaway workspace, not as default shell or project config.
@@ -142,8 +143,10 @@ if [ "$version_ok" -ne 1 ]; then
 ~/.npmrc sets min-release-age=7, but this host has npm $npm_version.
 npm >= 11.10.0 is required for the cooldown to be enforced.
 
-Update the pinned Node.js distribution, then re-run:
-  cd ~ && mise install
+Update the pinned Node.js distribution.
+Retry the original mise install command from the same directory.
+Keep any mise settings used to select tools, including
+MISE_IGNORED_CONFIG_PATHS if set.
 
 ========================================
 

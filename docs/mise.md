@@ -10,7 +10,9 @@
 
 ## npm の検証
 
-`chezmoi apply` は Node.js がなくても設定・lock・`~/.npmrc`・`~/.local/bin/check-npm-cooldown` を配置できます。続いてホームで `mise install` を実行してください。Node の [postinstall](https://mise.jdx.dev/dev-tools/tool-options.html#tool-postinstall-commands) が導入済みでも毎回、対象の Node に同梱された npm の版 (11.10.0 以上) と既定の待機期間 (7 日) を検証します。失敗したら更新は未完了です。原因を直してホームで `mise install` を再実行してください。設定だけを変更した場合も、検証するには同じコマンドを使います。
+`chezmoi apply` は Node.js がなくても設定・lock・`~/.npmrc`・`~/.local/bin/check-npm-cooldown` を配置できます。通常の更新では、続いてホームで `mise install` を実行してください。Node の [postinstall](https://mise.jdx.dev/dev-tools/tool-options.html#tool-postinstall-commands) が導入済みでも毎回、対象の Node に同梱された npm の版 (11.10.0 以上) と既定の待機期間 (7 日) を検証します。設定だけを変更した場合も、検証するには同じコマンドを使います。
+
+検証に失敗したら更新は未完了です。原因を直してから、同じディレクトリで元の `mise install` コマンドを再実行してください。ツールの選択に使った引数や mise の設定は、asdf からの移行時に指定する `MISE_IGNORED_CONFIG_PATHS` も含めて維持します。
 
 初めてこの設定に移行するときは、lock だけの更新や下記の限定適用の前に、`~/.npmrc` と検証スクリプトも配置済みか確認してください。未配置なら両ファイルを先に個別に [適用](../AGENTS.md#chezmoi-operations) します。スクリプトがないと postinstall が失敗します。
 
@@ -174,10 +176,12 @@ macOS で一度だけ行います。shell は「mise が PATH にある」「mis
    ```sh
    cd ~
    MISE_IGNORED_CONFIG_PATHS="$HOME/.tool-versions" mise install
-   MISE_IGNORED_CONFIG_PATHS="$HOME/.tool-versions" mise ls --missing   # 何も表示されなければ成功
+   MISE_IGNORED_CONFIG_PATHS="$HOME/.tool-versions" mise ls --missing   # mise install が成功した後に実行
    ```
 
-   home で実行するのは、プロジェクト内だと mise がそのプロジェクトの設定を読み、global のツールが入らないまま成功しうるためです。asdf が使う `~/.tool-versions` はこの時点では残し、mise にだけ無視させます (読ませると旧 exact version や mise で管理しない tmux / poetry まで導入しようとします)。失敗したら asdf のまま止めます (shell は切り替わっていません)
+   home で実行するのは、プロジェクト内だと mise がそのプロジェクトの設定を読み、global のツールが入らないまま成功しうるためです。asdf が使う `~/.tool-versions` はこの時点では残し、mise にだけ無視させます (読ませると旧 exact version や mise で管理しない tmux / poetry まで導入しようとします)。
+
+   npm の検証などで失敗したら、`~/.tool-versions` を残して asdf のまま止めます。原因を直したら、ホームで上記の `MISE_IGNORED_CONFIG_PATHS="$HOME/.tool-versions" mise install` を再実行します。導入に成功し、同じ設定で `mise ls --missing` が何も表示せず正常終了した場合だけ、手順 4 に進みます。
 4. 成功したら `~/.tool-versions` を退避する (例: `mv ~/.tool-versions ~/.tool-versions.asdf-backup`)。以後に開いた shell は mise に切り替わります
 5. 普段使うプロジェクトで `mise install` を実行し、要求 version の導入と動作を確認する (mise は asdf の install を再利用しません)
 6. 新しい shell で `mise config ls` / `mise ls --current` の解決元が `~/.config/mise/config.toml` (またはプロジェクトの設定) であること、Java を指定したプロジェクトで `mise which java` と `JAVA_HOME` が同じ JDK を指すこと、fish で `functions -q __mise_env_eval` が失敗する (Homebrew の自動 `mise activate` が止まっている) ことを確認する
