@@ -84,7 +84,7 @@ run_gate() {
 write_mise_stub() {
   cat > "$STUB_DIR/mise" <<'STUB'
 #!/usr/bin/env sh
-if [ "$1" = "ls" ] && [ "$2" = "--missing" ]; then
+if [ "$1" = "ls" ] && [ "$2" = "--missing" ] && [ "$3" = "-g" ] && [ "$4" = "node" ]; then
   if [ "${MISE_STUB_NODE_MISSING:-0}" = 1 ]; then
     printf '%s\n' "node                   26.15.1 (missing)  ~/.config/mise/config.toml  26"
   fi
@@ -121,6 +121,14 @@ STUB
   write_mise_npm_shim
   write_mise_stub
   export MISE_STUB_NODE_MISSING=0
+
+  run_gate
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"npm --version' failed"* ]]
+}
+
+@test "mise shim npm --version failure still blocks when mise is unavailable" {
+  write_mise_npm_shim
 
   run_gate
   [ "$status" -eq 1 ]

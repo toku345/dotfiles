@@ -11,7 +11,26 @@ if ! command -v npm >/dev/null 2>&1; then
     exit 0
 fi
 
+mise_node_is_missing() {
+    command -v mise >/dev/null 2>&1 || return 1
+    missing_node=$(cd "${HOME:-/}" && mise ls --missing -g node 2>/dev/null) || return 1
+    case "$missing_node" in
+        *'(missing)'*)
+            return 0
+            ;;
+    esac
+    return 1
+}
+
 npm_version=$(npm --version) || {
+    if mise_node_is_missing; then
+        cat >&2 <<'MSG'
+npm cooldown check deferred: mise node is not installed yet.
+Run `mise install` in the home directory, then re-run:
+  chezmoi apply
+MSG
+        exit 0
+    fi
     printf '%s\n' "error: npm is installed, but 'npm --version' failed" >&2
     exit 1
 }
