@@ -16,6 +16,9 @@ setup() {
 write_npm_stub() {
   cat > "$STUB_DIR/npm" <<'STUB'
 #!/usr/bin/env sh
+if [ -n "${NPM_STUB_CALL_LOG:-}" ]; then
+  echo "$*" >> "$NPM_STUB_CALL_LOG"
+fi
 case "$1" in
   --version)
     if [ "${NPM_STUB_VERSION_FAIL:-0}" = 1 ]; then
@@ -76,6 +79,36 @@ run_gate() {
   run --separate-stderr env PATH="$fallback:/usr/bin:/bin" "$SCRIPT"
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"missing executable: $STUB_DIR/npm"* ]]
+}
+
+@test "a directory at bin/npm fails without running another npm on PATH" {
+  local fallback="$BATS_TEST_TMPDIR/fallback"
+  mkdir "$fallback" "$STUB_DIR/npm"
+  STUB_DIR="$fallback" write_npm_stub
+  export NPM_STUB_CALL_LOG="$BATS_TEST_TMPDIR/calls"
+  run --separate-stderr env PATH="$fallback:/usr/bin:/bin" "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"missing executable: $STUB_DIR/npm"* ]]
+  [ ! -e "$NPM_STUB_CALL_LOG" ]
+}
+
+@test "a directory at bin/node fails even with another node on PATH" {
+  local fallback="$BATS_TEST_TMPDIR/fallback"
+  mkdir "$fallback"
+  mv "$STUB_DIR/node" "$fallback/node"
+  mkdir "$STUB_DIR/node"
+  write_npm_stub
+  run --separate-stderr env PATH="$fallback:/usr/bin:/bin" "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"missing executable: $STUB_DIR/node"* ]]
+}
+
+@test "a bundled npm symlink to an executable file passes" {
+  write_npm_stub
+  mv "$STUB_DIR/npm" "$STUB_DIR/npm-cli.js"
+  ln -s npm-cli.js "$STUB_DIR/npm"
+  run_gate
+  [ "$status" -eq 0 ]
 }
 
 @test "Node postinstall checks the selected npm on install, update and retry" {

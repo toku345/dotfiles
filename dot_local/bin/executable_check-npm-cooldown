@@ -9,7 +9,7 @@ required_cooldown_days=7
 
 bin_dir=${MISE_TOOL_INSTALL_PATH:?mise Node postinstall is required}/bin
 for tool in node npm; do
-    if [ ! -x "$bin_dir/$tool" ]; then
+    if [ ! -f "$bin_dir/$tool" ] || [ ! -x "$bin_dir/$tool" ]; then
         printf 'error: missing executable: %s\n' "$bin_dir/$tool" >&2
         exit 1
     fi
