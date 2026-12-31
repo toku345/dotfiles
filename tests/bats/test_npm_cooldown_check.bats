@@ -82,7 +82,17 @@ run_gate() {
   local config="$REPO_ROOT/private_dot_config/mise/config.toml"
   local hook home="$BATS_TEST_TMPDIR/home with spaces"
   [ ! -e "$REPO_ROOT/.chezmoiscripts/run_after_check-npm-cooldown.sh" ]
-  hook=$(sed -n "s/^node = .*postinstall = { run = '\\([^']*\\)', when = \"always\".*/\\1/p" "$config")
+  hook=$(python3 - "$config" <<'PY'
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as config:
+    hook = tomllib.load(config)["tools"]["node"]["postinstall"]
+if hook["when"] != "always":
+    sys.exit("Node postinstall must run on every install")
+print(hook["run"])
+PY
+  )
   [ -n "$hook" ]
   mkdir -p "$home/.local/bin"
   cp "$SCRIPT" "$home/.local/bin/check-npm-cooldown"

@@ -45,13 +45,22 @@ def matches(version, request):
     return request == "latest" or version.startswith(request + ".")
 
 
+def tool_requests(config):
+    requests = {}
+    for name, tool in config["tools"].items():
+        request = tool.get("version") if isinstance(tool, dict) else tool
+        require(isinstance(request, str) and request.strip(), f"{name}: バージョン指定が不正")
+        requests[name] = request
+    return requests
+
+
 def inventory(root=None):
     root = root or ROOT
     config = tomllib.loads((root / "config.toml").read_text())
     lock = tomllib.loads((root / "mise.lock").read_text())
     require(config["settings"]["minimum_release_age"] == "48h" and lock["lockfile_version"] == 3,
             "48h 設定と lock 形式 v3 が必要です")
-    tools = config["tools"]
+    tools = tool_requests(config)
     require(tools and tools.keys() == lock["tools"].keys(), "config と lock の対象が不一致")
     result = {}
     for name, request in tools.items():

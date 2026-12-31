@@ -23,6 +23,19 @@ def snapshot(date="2026-12-17", version="26.15.1", start=NOW):
 
 
 class GlobalInventory(unittest.TestCase):
+    def test_string_and_table_requests_are_equivalent(self):
+        config = tomllib.loads("""
+            [tools]
+            node = { postinstall = { when = "always", run = "echo a=b" }, version = "26" }
+            python = "3.14"
+        """)
+        self.assertEqual(c.tool_requests(config), {"node": "26", "python": "3.14"})
+
+    def test_invalid_requests_fail_before_lock_comparison(self):
+        for tool in ({"postinstall": "true"}, {"version": 26}, {"version": " "}, ["26"]):
+            with self.subTest(tool=tool), self.assertRaises(c.CollectionError):
+                c.tool_requests({"tools": {"node": tool}})
+
     def test_gh_provides_credentials_but_is_not_managed_by_mise(self):
         root = Path(__file__).resolve().parents[2] / "private_dot_config/mise"
         # inventory checks that the config and lock contain the same tools.
