@@ -7,9 +7,14 @@ setup() {
   REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
   SCRIPT="$REPO_ROOT/.chezmoiscripts/run_after_check-npm-cooldown.sh"
   STUB_DIR="$BATS_TEST_TMPDIR/stubs"
+  TEST_BIN="$BATS_TEST_TMPDIR/bin"
   MISE_DATA_DIR="$BATS_TEST_TMPDIR/mise"
-  mkdir -p "$STUB_DIR" "$MISE_DATA_DIR/shims" "$BATS_TEST_TMPDIR/home"
-  export SCRIPT STUB_DIR MISE_DATA_DIR
+  mkdir -p "$STUB_DIR" "$TEST_BIN" "$MISE_DATA_DIR/shims" "$BATS_TEST_TMPDIR/home"
+  local tool
+  for tool in sh dirname basename pwd mktemp rm cat printf; do
+    ln -s "$(type -P "$tool")" "$TEST_BIN/$tool"
+  done
+  export SCRIPT STUB_DIR TEST_BIN MISE_DATA_DIR
 }
 
 write_npm_stub() {
@@ -209,7 +214,7 @@ STUB
   write_mise_npm_shim
 
   run --separate-stderr env \
-    PATH="/usr/bin:/bin" \
+    PATH="$TEST_BIN" \
     TMPDIR="$BATS_TEST_TMPDIR" \
     HOME="$BATS_TEST_TMPDIR/home" \
     MISE_DATA_DIR="$MISE_DATA_DIR" \
@@ -276,7 +281,7 @@ STUB
   export NPM_STUB_BEFORE=null
 
   run --separate-stderr env \
-    PATH="$STUB_DIR:/usr/bin:/bin" \
+    PATH="$STUB_DIR:$TEST_BIN" \
     TMPDIR="$BATS_TEST_TMPDIR" \
     HOME="$BATS_TEST_TMPDIR/home" \
     MISE_DATA_DIR="$MISE_DATA_DIR" \
