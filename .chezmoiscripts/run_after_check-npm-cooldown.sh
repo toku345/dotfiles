@@ -27,7 +27,7 @@ npm_is_mise_shim() {
 
 mise_node_is_missing() {
     command -v mise >/dev/null 2>&1 || return 1
-    missing_node=$(cd "${HOME:-/}" && mise ls --missing -g --json node 2>/dev/null) || return 1
+    missing_node=$(mise ls --missing --json node 2>/dev/null) || return 1
     case "$missing_node" in
         *'"installed": false'* | *'"installed":false'*)
             return 0

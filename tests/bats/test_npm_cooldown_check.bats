@@ -87,7 +87,7 @@ run_gate() {
 write_mise_stub() {
   cat > "$STUB_DIR/mise" <<'STUB'
 #!/usr/bin/env sh
-if [ "$1" = "ls" ] && [ "$2" = "--missing" ] && [ "$3" = "-g" ] && [ "$4" = "--json" ] && [ "$5" = "node" ]; then
+if [ "$1" = "ls" ] && [ "$2" = "--missing" ] && [ "$3" = "--json" ] && [ "$4" = "node" ]; then
   if [ "${MISE_STUB_NODE_MISSING:-0}" = 1 ]; then
     printf '%s\n' '[{"version":"26.15.1","installed":false}]'
   else

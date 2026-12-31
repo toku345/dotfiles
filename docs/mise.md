@@ -137,7 +137,7 @@ cooldown は mise が持つ公開日で判定されます。この日付は、�
 
 apply は lock を配置するだけで、ツールは入れ替わりません (`auto_install` は無効)。apply の後は lock の新しい version で解決されるため、`mise install` までの間、更新したツールは未導入になります (`mise ls --missing` に出ます)。apply の後は続けて `mise install` を実行してください。
 
-`chezmoi apply` は npm があるとき、npm の最低 version と cooldown を検査します。Node.js の要求 version が未導入だと、mise の npm shim はあっても `npm --version` が失敗します。このとき検査は失敗にせず保留し、`mise install` の実行を案内します。install のあと新しい shell で `chezmoi apply` すると、更新後の npm に対して同じ検査が走ります。`--exclude=scripts` で apply した場合は、install のあと新しい shell の home で `.chezmoiscripts/run_after_check-npm-cooldown.sh` を実行します。npm 自体がない初期状態では検査を飛ばします。install のあとで apply し、npm が入った状態で検査します。
+`chezmoi apply` は npm があるとき、npm の最低 version と cooldown を検査します。Node.js の要求 version が未導入だと、mise の npm shim はあっても `npm --version` が失敗します。このとき検査は失敗にせず保留し、`mise install` の実行を案内します。install のあと新しい shell で `chezmoi apply` すると、更新後の npm に対して同じ検査が走ります。`--exclude=scripts` で apply した場合は、install のあと新しい shell で、chezmoi source の checkout から `.chezmoiscripts/run_after_check-npm-cooldown.sh` を実行します。npm 自体がない初期状態では検査を飛ばします。install のあとで apply し、npm が入った状態で検査します。
 
 ## CLI の追加
 
