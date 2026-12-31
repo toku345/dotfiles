@@ -7,9 +7,14 @@ required_minor=10
 required_patch=0
 required_cooldown_days=7
 
-if ! command -v npm >/dev/null 2>&1; then
-    exit 0
-fi
+bin_dir=${MISE_TOOL_INSTALL_PATH:?mise Node postinstall is required}/bin
+for tool in node npm; do
+    if [ ! -x "$bin_dir/$tool" ]; then
+        printf 'error: missing executable: %s\n' "$bin_dir/$tool" >&2
+        exit 1
+    fi
+done
+export PATH="$bin_dir:$PATH"
 
 npm_version=$(npm --version) || {
     printf '%s\n' "error: npm is installed, but 'npm --version' failed" >&2
@@ -41,11 +46,6 @@ parse_npm_version() {
 
 validate_before_window() {
     before_value=$1
-
-    if ! command -v node >/dev/null 2>&1; then
-        printf '%s\n' "error: npm is installed, but node is not available for npm cooldown validation" >&2
-        return 1
-    fi
 
     node -e '
 const before = Date.parse(process.argv[1]);
@@ -90,7 +90,7 @@ verify_effective_cooldown() {
     cat >&2 <<MSG
 
 ========================================
- npm cooldown not effective (chezmoi apply blocked)
+ npm cooldown not effective (mise install failed)
 ========================================
 
 ~/.npmrc should enforce min-release-age=$required_cooldown_days by default, but npm reports:
@@ -99,7 +99,7 @@ verify_effective_cooldown() {
 
 Remove any default npm config override that disables or replaces the cooldown,
 then re-run:
-  chezmoi apply
+  cd ~ && mise install
 
 Per-command recovery overrides such as --min-release-age=0 should be used only
 in an isolated throwaway workspace, not as default shell or project config.
@@ -136,14 +136,14 @@ if [ "$version_ok" -ne 1 ]; then
     cat >&2 <<MSG
 
 ========================================
- npm cooldown not enforced (chezmoi apply blocked)
+ npm cooldown not enforced (mise install failed)
 ========================================
 
 ~/.npmrc sets min-release-age=7, but this host has npm $npm_version.
 npm >= 11.10.0 is required for the cooldown to be enforced.
 
-Upgrade npm, then re-run:
-  chezmoi apply
+Update the pinned Node.js distribution, then re-run:
+  cd ~ && mise install
 
 ========================================
 

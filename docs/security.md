@@ -352,7 +352,7 @@ For the broader developer-environment update policy covering VS Code extensions,
 | `~/.config/uv/uv.toml` | `no-build = true` | Refuses sdists; installs pre-built wheels only. Mirrors pip's `only-binary = :all:`. Prevents PEP 517 build-backend / `setup.py` code from executing at install time — `exclude-newer` alone does not close this path. |
 
 All three time-based settings (`min-release-age`, `minimumReleaseAge`, `exclude-newer`) are expressed as **durations**, not absolute dates, so the cooldown window slides automatically — no periodic maintenance is required. If a value blocks a legitimately-needed fresh package, dependency resolution selects an eligible older version when constraints allow; otherwise it fails closed.
-`chezmoi apply` also fails loudly when `npm` exists but is older than 11.10.0, because older npm versions do not enforce `min-release-age`. The apply-time gate also checks the default effective npm config from a temporary empty directory, so project-local `.npmrc` files do not affect the check. Per-command or per-project recovery overrides are still intentional escape hatches; they should only be used in the isolated recovery workflow below.
+ホームで `mise install` を実行すると、グローバル設定の Node の `postinstall` が導入済みでも同梱の npm を検証します。npm がない場合、11.10.0 未満の場合、実行に失敗した場合、既定の待機期間が 7 日でない場合は install が失敗します。空の一時ディレクトリで確認するため、プロジェクト固有の `.npmrc` は検証対象外です。`chezmoi apply` だけでは検証されません。設定変更後もホームで `mise install` を実行してください。プロジェクトやコマンド単位の例外は下記の隔離した復旧作業に限定します。
 
 ### Defense scope (what is and isn't blocked)
 

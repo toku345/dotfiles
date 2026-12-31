@@ -8,6 +8,12 @@
 
 管理対象を減らすときは `config.toml` と `mise.lock` を一緒に反映し、ホームで `mise ls --current` と `mise ls --missing` を確認します。既存のインストールや shims は残ります。コマンドの有無だけでは使用する版を判断できないので、プロジェクト内で `mise which <ツール名>` も確認してください。
 
+## npm の検証
+
+`chezmoi apply` は Node.js がなくても設定・lock・`~/.npmrc`・`~/.local/bin/check-npm-cooldown` を配置できます。続いてホームで `mise install` を実行してください。Node の [postinstall](https://mise.jdx.dev/dev-tools/tool-options.html#tool-postinstall-commands) が導入済みでも毎回、対象の Node に同梱された npm の版 (11.10.0 以上) と既定の待機期間 (7 日) を検証します。失敗したら更新は未完了です。原因を直してホームで `mise install` を再実行してください。設定だけを変更した場合も、検証するには同じコマンドを使います。
+
+初めてこの設定に移行するときは、lock だけの更新や下記の限定適用の前に、`~/.npmrc` と検証スクリプトも配置済みか確認してください。未配置なら両ファイルを先に個別に [適用](../AGENTS.md#chezmoi-operations) します。スクリプトがないと postinstall が失敗します。
+
 ## gh の確認
 
 macOS ARM64 は `/opt/homebrew/bin/gh`、Ubuntu x64・ARM64 は Linuxbrew 撤去まで `/home/linuxbrew/.linuxbrew/bin/gh` を使います。次は Bash の例です。`brew --prefix` が想定と異なる場合は先に Homebrew の選択を確認してください。
