@@ -199,7 +199,7 @@ PY
   run_gate
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"npm cooldown not effective"* ]]
-  [[ "$stderr" == *"min-release-age=0"* ]]
+  grep -Eq '(^|[[:space:]])min-release-age=0[[:space:]]*$' <<< "$stderr"
 }
 
 @test "effective before window is validated" {

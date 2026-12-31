@@ -33,7 +33,7 @@ if "${isolated[@]}" npm_config_min_release_age=0 "$mise" install node >"$root/lo
 fi
 cat "$root/log"
 grep -Fq 'npm cooldown not effective' "$root/log"
-grep -Fq 'min-release-age=0' "$root/log"
+grep -Eq '(^|[[:space:]])min-release-age=0[[:space:]]*$' "$root/log"
 
 echo "Retry with the default seven-day cooldown"
 "${isolated[@]}" "$mise" install node
