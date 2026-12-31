@@ -131,12 +131,13 @@ cooldown は mise が持つ公開日で判定されます。この日付は、�
 
 1. `chezmoi apply`
 2. home で `mise install`
-3. もう一度 `chezmoi apply`
-4. `mise ls --missing` が終了コード 0 で何も表示しないことを確認する
+3. 新しい shell を開く
+4. もう一度 `chezmoi apply`
+5. `mise ls --missing` が終了コード 0 で何も表示しないことを確認する
 
 apply は lock を配置するだけで、ツールは入れ替わりません (`auto_install` は無効)。apply の後は lock の新しい version で解決されるため、`mise install` までの間、更新したツールは未導入になります (`mise ls --missing` に出ます)。apply の後は続けて `mise install` を実行してください。
 
-`chezmoi apply` は npm があるとき、npm の最低 version と cooldown を検査します。Node.js の要求 version が未導入だと、mise の npm shim はあっても `npm --version` が失敗します。このとき検査は失敗にせず保留し、`mise install` の実行を案内します。install のあとの `chezmoi apply` で、更新後の npm に対して同じ検査が走ります。`--exclude=scripts` で apply した場合は、install のあと home で `.chezmoiscripts/run_after_check-npm-cooldown.sh` を実行します。npm 自体がない初期状態では検査を飛ばします。install のあとで apply し、npm が入った状態で検査します。
+`chezmoi apply` は npm があるとき、npm の最低 version と cooldown を検査します。Node.js の要求 version が未導入だと、mise の npm shim はあっても `npm --version` が失敗します。このとき検査は失敗にせず保留し、`mise install` の実行を案内します。install のあと新しい shell で `chezmoi apply` すると、更新後の npm に対して同じ検査が走ります。`--exclude=scripts` で apply した場合は、install のあと新しい shell の home で `.chezmoiscripts/run_after_check-npm-cooldown.sh` を実行します。npm 自体がない初期状態では検査を飛ばします。install のあとで apply し、npm が入った状態で検査します。
 
 ## CLI の追加
 
@@ -225,6 +226,6 @@ Linux arm64 の mise 2026.12.5 で、一時 HOME とダミーのツールを使�
 
 ## 新しいマシン
 
-[初期導入](../README.md#2-bootstrap-the-dotfiles)で Homebrew 版 `gh` が入ります。[実体と認証](#gh-の確認)を確認したら、`brew install mise` → `cd ~` → `mise install` の順に実行し、再度 `type -a gh` で Homebrew 版が選ばれることを確かめます。apply で `~/.homebrew/brew.env` が配置されるので、mise は attestation 検証付きで入ります。`~/.tool-versions` のないマシンでは、`mise install` で shims ができた時点で shell が mise に切り替わります。途中で失敗しても切り替わるため、`mise ls --missing` で何も表示されないことを確認してください。npm が入ったあとに、もう一度 `chezmoi apply` して npm cooldown 検査を走らせます。
+[初期導入](../README.md#2-bootstrap-the-dotfiles)で Homebrew 版 `gh` が入ります。[実体と認証](#gh-の確認)を確認したら、`brew install mise` → `cd ~` → `mise install` の順に実行し、再度 `type -a gh` で Homebrew 版が選ばれることを確かめます。apply で `~/.homebrew/brew.env` が配置されるので、mise は attestation 検証付きで入ります。`~/.tool-versions` のないマシンでは、`mise install` で shims ができた時点で shell が mise に切り替わります。途中で失敗しても切り替わるため、`mise ls --missing` で何も表示されないことを確認してください。npm が入ったあと、新しい shell を開いてからもう一度 `chezmoi apply` し、npm cooldown 検査を走らせます。
 
 既存 Linux の移行ではこの新規マシン向け順序を使わず、上記の二段階適用を使ってください。

@@ -7,15 +7,29 @@ required_minor=10
 required_patch=0
 required_cooldown_days=7
 
+mise_shims_dir() {
+    printf '%s\n' "${MISE_DATA_DIR:-${HOME:-/}/.local/share/mise}/shims"
+}
+
 if ! command -v npm >/dev/null 2>&1; then
-    exit 0
+    if [ ! -e "${HOME:-}/.tool-versions" ] && [ -x "$(mise_shims_dir)/npm" ]; then
+        PATH="$(mise_shims_dir):$PATH"
+        export PATH
+    else
+        exit 0
+    fi
 fi
+
+npm_is_mise_shim() {
+    npm_path=$(command -v npm) || return 1
+    [ "$npm_path" = "$(mise_shims_dir)/npm" ]
+}
 
 mise_node_is_missing() {
     command -v mise >/dev/null 2>&1 || return 1
-    missing_node=$(cd "${HOME:-/}" && mise ls --missing -g node 2>/dev/null) || return 1
+    missing_node=$(cd "${HOME:-/}" && mise ls --missing -g --json node 2>/dev/null) || return 1
     case "$missing_node" in
-        *'(missing)'*)
+        *'"installed": false'* | *'"installed":false'*)
             return 0
             ;;
     esac
@@ -23,7 +37,7 @@ mise_node_is_missing() {
 }
 
 npm_version=$(npm --version) || {
-    if mise_node_is_missing; then
+    if npm_is_mise_shim && mise_node_is_missing; then
         cat >&2 <<'MSG'
 npm cooldown check deferred: mise node is not installed yet.
 Run `mise install` in the home directory, then re-run:

@@ -7,8 +7,9 @@ setup() {
   REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
   SCRIPT="$REPO_ROOT/.chezmoiscripts/run_after_check-npm-cooldown.sh"
   STUB_DIR="$BATS_TEST_TMPDIR/stubs"
-  mkdir -p "$STUB_DIR"
-  export SCRIPT STUB_DIR
+  MISE_DATA_DIR="$BATS_TEST_TMPDIR/mise"
+  mkdir -p "$STUB_DIR" "$MISE_DATA_DIR/shims" "$BATS_TEST_TMPDIR/home"
+  export SCRIPT STUB_DIR MISE_DATA_DIR
 }
 
 write_npm_stub() {
@@ -64,6 +65,8 @@ run_gate() {
   run --separate-stderr env \
     PATH="$STUB_DIR:/usr/bin:/bin" \
     TMPDIR="$BATS_TEST_TMPDIR" \
+    HOME="$BATS_TEST_TMPDIR/home" \
+    MISE_DATA_DIR="$MISE_DATA_DIR" \
     "$SCRIPT"
 }
 
@@ -84,9 +87,11 @@ run_gate() {
 write_mise_stub() {
   cat > "$STUB_DIR/mise" <<'STUB'
 #!/usr/bin/env sh
-if [ "$1" = "ls" ] && [ "$2" = "--missing" ] && [ "$3" = "-g" ] && [ "$4" = "node" ]; then
+if [ "$1" = "ls" ] && [ "$2" = "--missing" ] && [ "$3" = "-g" ] && [ "$4" = "--json" ] && [ "$5" = "node" ]; then
   if [ "${MISE_STUB_NODE_MISSING:-0}" = 1 ]; then
-    printf '%s\n' "node                   26.15.1 (missing)  ~/.config/mise/config.toml  26"
+    printf '%s\n' '[{"version":"26.15.1","installed":false}]'
+  else
+    printf '%s\n' '[{"version":"26.15.1","installed":true}]'
   fi
   exit 0
 fi
@@ -97,14 +102,23 @@ STUB
 }
 
 write_mise_npm_shim() {
-  cat > "$STUB_DIR/npm" <<'STUB'
+  cat > "$MISE_DATA_DIR/shims/npm" <<'STUB'
 #!/usr/bin/env sh
 printf '%s\n' "mise ERROR Tool not installed for shim: npm" >&2
 printf '%s\n' "Missing tool version: core:node@26.15.1" >&2
 printf '%s\n' "Install all missing tools with: mise install" >&2
 exit 1
 STUB
-  chmod +x "$STUB_DIR/npm"
+  chmod +x "$MISE_DATA_DIR/shims/npm"
+}
+
+run_shim_gate() {
+  run --separate-stderr env \
+    PATH="$MISE_DATA_DIR/shims:$STUB_DIR:/usr/bin:/bin" \
+    TMPDIR="$BATS_TEST_TMPDIR" \
+    HOME="$BATS_TEST_TMPDIR/home" \
+    MISE_DATA_DIR="$MISE_DATA_DIR" \
+    "$SCRIPT"
 }
 
 @test "missing pinned node defers npm cooldown check instead of failing apply" {
@@ -112,7 +126,7 @@ STUB
   write_mise_stub
   export MISE_STUB_NODE_MISSING=1
 
-  run_gate
+  run_shim_gate
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"mise install"* ]]
 }
@@ -122,7 +136,7 @@ STUB
   write_mise_stub
   export MISE_STUB_NODE_MISSING=0
 
-  run_gate
+  run_shim_gate
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"npm --version' failed"* ]]
 }
@@ -130,9 +144,40 @@ STUB
 @test "mise shim npm --version failure still blocks when mise is unavailable" {
   write_mise_npm_shim
 
+  run_shim_gate
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"npm --version' failed"* ]]
+}
+
+@test "non-mise npm --version failure still blocks when mise node is missing" {
+  write_npm_stub
+  write_mise_stub
+  export NPM_STUB_VERSION_FAIL=1
+  export MISE_STUB_NODE_MISSING=1
+
   run_gate
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"npm --version' failed"* ]]
+}
+
+@test "npm shim on disk is checked even when the current shell PATH lacks shims" {
+  write_npm_stub
+  cp "$STUB_DIR/npm" "$MISE_DATA_DIR/shims/npm"
+  mkdir -p "$BATS_TEST_TMPDIR/home"
+  export NPM_STUB_VERSION=11.10.0
+  export NPM_STUB_MIN_RELEASE_AGE=7
+  export NPM_STUB_BEFORE=null
+
+  run --separate-stderr env \
+    PATH="$STUB_DIR:/usr/bin:/bin" \
+    TMPDIR="$BATS_TEST_TMPDIR" \
+    HOME="$BATS_TEST_TMPDIR/home" \
+    MISE_DATA_DIR="$MISE_DATA_DIR" \
+    NPM_STUB_VERSION="$NPM_STUB_VERSION" \
+    NPM_STUB_MIN_RELEASE_AGE="$NPM_STUB_MIN_RELEASE_AGE" \
+    NPM_STUB_BEFORE="$NPM_STUB_BEFORE" \
+    "$SCRIPT"
+  [ "$status" -eq 0 ]
 }
 
 @test "unparseable npm version blocks apply" {

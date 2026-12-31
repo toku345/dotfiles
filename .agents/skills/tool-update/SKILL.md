@@ -78,7 +78,7 @@ mise で管理するランタイムと CLI を、収集 → 提案 → 実行 �
 1. chezmoi の source (通常は main の checkout) が main で、未 commit の変更がないことを確かめてから、merge を取り込む。そうでなければ止まって相談する。
 2. 対象を `~/.config/mise/mise.lock` だけに絞り、scripts を除外した diff を示す。差分が今回の更新だけであることを確かめ、apply の承認を取って実行する。ほかの target に差分があっても apply しない。apply の後は read-back として、同じ source を指定した `chezmoi diff ~/.config/mise/mise.lock` が終了コード 0 で何も表示しないことを確かめる。
 3. `mise install` の承認を取り、home で実行する (プロジェクトの中だと、そのプロジェクトの設定が読まれる)。apply から install までの間、更新したツールは未導入 (`mise ls --missing` に出る) になるので、間を空けない。
-4. `mise install` のあと、home で `$REPO/.chezmoiscripts/run_after_check-npm-cooldown.sh` を実行する。mise の npm shim が PATH にある状態で行う。Node.js が未導入のあいだ、最初の apply はこの検査を保留する。検査が失敗したら更新を完了としない。
+4. `mise install` のあと、新しい shell の home で `$REPO/.chezmoiscripts/run_after_check-npm-cooldown.sh` を実行する。mise の npm shim が PATH にある状態で行う。Node.js が未導入のあいだ、最初の apply はこの検査を保留する。検査が失敗したら更新を完了としない。
 5. `mise ls --missing` が終了コード 0 で何も表示しないことと、更新したツールの version が新しくなったことを確かめる。
 
 apply や `mise install` をユーザーが自分で実行した場合も、結果は手順 2 の read-back (配置された lock が source と一致すること) と、手順 4 と 5 と同じ方法で確かめる。
@@ -88,5 +88,5 @@ apply や `mise install` をユーザーが自分で実行した場合も、結�
 - 更新したもの (ツール、旧 → 新、PR)
 - 見送ったものと理由 (待機中、検査の失敗、ユーザーの判断)
 - 実行していない段があれば、その段と理由
-- ほかのマシンで必要な操作 (`chezmoi apply` → `mise install` → npm cooldown 検査。`docs/mise.md` を参照)
+- ほかのマシンで必要な操作 (`chezmoi apply` → `mise install` → 新しい shell で npm cooldown 検査。`docs/mise.md` を参照)
 - 作った worktree と branch の後始末 (削除は承認を取ってから)
