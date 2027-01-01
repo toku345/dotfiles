@@ -76,11 +76,12 @@ mise で管理するランタイムと CLI を、収集 → 提案 → 実行 �
 ユーザーが merge を伝えてから進める。apply は `AGENTS.md` の「Chezmoi Operations」に従う。
 
 1. chezmoi の source (通常は main の checkout) が main で、未 commit の変更がないことを確かめてから、merge を取り込む。そうでなければ止まって相談する。
-2. 対象を `~/.config/mise/mise.lock` だけに絞り、scripts を除外した diff を示す。差分が今回の更新だけであることを確かめ、apply の承認を取って実行する。ほかの target に差分があっても apply しない。apply の後は read-back として、同じ source を指定した `chezmoi diff ~/.config/mise/mise.lock` が終了コード 0 で何も表示しないことを確かめる。
-3. `mise install` の承認を取り、home で実行する (プロジェクトの中だと、そのプロジェクトの設定が読まれる)。apply から install までの間、更新したツールは未導入 (`mise ls --missing` に出る) になるので、間を空けない。
-4. `mise ls --missing` が終了コード 0 で何も表示しないことと、更新したツールの version が新しくなったことを確かめる。
+2. merge を取り込んだ main の checkout の絶対パスを `REPO` に設定し直す。毎回、[mise.lock だけを適用する場合](../../../docs/mise.md#miselock-だけを適用する場合) の `verify` を単独で実行し、3ファイルの一致を確認する。確認できなければ停止し、`~/.npmrc` の内容を表示せずに原因を報告する。自動修復せず、移行は lock 更新と分ける。
+3. `~/.config/mise/mise.lock` だけを対象に scripts を除外した diff と dry-run を示し、今回の更新だけであることを確かめる。apply の承認と manifest の再照合後、上記の `verify && apply` を一続きで実行する。失敗したら停止し、apply 単独で再試行しない。同じ source で lock を読み返し、`chezmoi --source "$REPO" diff --exclude=scripts ~/.config/mise/mise.lock` が終了コード 0 で何も表示しないことを確かめる。
+4. `mise install` の承認を取り、home で実行する (プロジェクトの中だと、そのプロジェクトの設定が読まれる)。apply から install までの間、更新したツールは未導入 (`mise ls --missing` に出る) になるので、間を空けない。
+5. ホームでの `mise install` が Node の npm cooldown 検証を含めて成功したことを確認する。失敗時は原因を直し、再実行が成功するまで更新完了としない。`mise ls --missing` が終了コード 0 で何も表示しないことと、更新したツールの version が新しくなったことを確かめる。
 
-apply や `mise install` をユーザーが自分で実行した場合も、結果は手順 2 の read-back (配置された lock が source と一致すること) と、手順 4 と同じ方法で確かめる。
+apply や `mise install` をユーザーが自分で実行した場合も、結果は手順 3 の read-back (配置された lock が source と一致すること) と、手順 5 と同じ方法で確かめる。
 
 ## 4. 報告
 

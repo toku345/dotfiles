@@ -24,7 +24,7 @@ credential_command = 'gh auth token --hostname "$MISE_CREDENTIAL_HOST"'
 
 [tools]
 # Runtimes
-node = "26"
+node = { version = "26", postinstall = { run = '"$HOME/.local/bin/check-npm-cooldown"', when = "always" } }
 python = "3.14"
 bun = "1"
 

@@ -27,20 +27,18 @@ refute_output_match() {
 RUNTIMES=" node python ruby java zig bun deno "
 
 # Print the [tools] section as "name<TAB>value" lines.
-tools_entries() {
-  awk '
-    /^\[/ { in_tools = ($0 == "[tools]"); next }
-    in_tools && /=/ && !/^[[:space:]]*#/ {
-      line = $0
-      sub(/[[:space:]]*#.*$/, "", line)
-      split(line, kv, "=")
-      name = kv[1]; value = kv[2]
-      gsub(/^[[:space:]"]+|[[:space:]"]+$/, "", name)
-      gsub(/^[[:space:]"]+|[[:space:]"]+$/, "", value)
-      print name "\t" value
-    }
-  ' "$CONFIG"
-}
+tools_entries() (
+  cd "$REPO_ROOT" || exit 1
+  python3 -B - "$CONFIG" <<'PY'
+import sys
+import tomllib
+from scripts.mise_candidates import tool_requests
+
+with open(sys.argv[1], "rb") as config:
+    for name, request in tool_requests(tomllib.load(config)).items():
+        print(name, request, sep="\t")
+PY
+)
 
 # Print "tool<TAB>platform<TAB>provenance" for every locked platform entry.
 lock_platform_provenance() {

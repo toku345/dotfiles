@@ -8,6 +8,56 @@
 
 管理対象を減らすときは `config.toml` と `mise.lock` を一緒に反映し、ホームで `mise ls --current` と `mise ls --missing` を確認します。既存のインストールや shims は残ります。コマンドの有無だけでは使用する版を判断できないので、プロジェクト内で `mise which <ツール名>` も確認してください。
 
+## npm の検証
+
+`chezmoi apply` は Node.js がなくても設定・lock・`~/.npmrc`・`~/.local/bin/check-npm-cooldown` を配置できます。通常の更新では、続いてホームで `mise install` を実行してください。Node の [postinstall](https://mise.jdx.dev/dev-tools/tool-options.html#tool-postinstall-commands) が導入済みでも毎回、対象の Node に同梱された npm の版 (11.10.0 以上) と既定の待機期間 (7 日) を検証します。設定だけを変更した場合も、検証するには同じコマンドを使います。
+
+検証に失敗したら更新は未完了です。原因を直してから、同じディレクトリで元の `mise install` コマンドを再実行してください。ツールの選択に使った引数や mise の設定は、asdf からの移行時に指定する `MISE_IGNORED_CONFIG_PATHS` も含めて維持します。
+
+スクリプトがないと `postinstall` が失敗しますが、古い `config.toml` に `postinstall` がないと、npm を検証せずに `mise install` が成功します。初回移行で設定と lock を一緒に限定適用する場合は、先に `~/.npmrc` と `~/.local/bin/check-npm-cooldown` の配置を確認し、未配置なら個別に [適用](../AGENTS.md#chezmoi-operations) してください。
+
+### mise.lock だけを適用する場合
+
+毎回、次の3ファイルが merge 後の main と一致することを `chezmoi verify` で確認します。
+
+- `~/.config/mise/config.toml` — Node の `postinstall` が `when = "always"` で検証スクリプトを呼び出す
+- `~/.npmrc` — `min-release-age=7` を設定する
+- `~/.local/bin/check-npm-cooldown` — 検証スクリプトが実行可能な状態で配置されている
+
+[適用手順](../AGENTS.md#chezmoi-operations)に従い、merge を取り込んだ main の checkout の絶対パスを `REPO` に設定し直します。まず下記の `&&` より前の `verify` だけを実行します。成功したら lock だけの diff と dry-run を確認し、適用の承認と manifest の再照合を経て、次のコマンド全体を実行します。
+
+```sh
+chezmoi --source "$REPO" verify --exclude=scripts \
+  "$HOME/.config/mise/config.toml" \
+  "$HOME/.npmrc" \
+  "$HOME/.local/bin/check-npm-cooldown" &&
+chezmoi --source "$REPO" apply --exclude=scripts "$HOME/.config/mise/mise.lock"
+```
+
+`verify` が失敗したら lock の適用を止めます。npm に関係しない差分でも停止するため、原因を確認し、必要な移行は lock 更新と分けて行ってください。適用後は同じ source で lock を読み返し、ホームでの `mise install` で npm の実効値を検証します。
+
+### シェルで使う npm の確認
+
+移行後は新しいシェルを開き、ホームと普段 npm を使う各プロジェクトで次のコマンドを実行します。同じ shim でも、作業ディレクトリによって選ばれる Node.js が変わります。
+
+```sh
+type -a node npm
+mise which node
+mise which npm
+```
+
+`type -a` で node と npm の先頭がそれぞれ mise の shim か、`mise which` で両方の実体がホームで検証した Node.js の `bin` にあるかを確認します。
+
+別の npm を使う場合や解決元を確認できない場合は、依存パッケージを導入する前に、実際の作業ディレクトリで次の値を確認します。移行前の asdf を使い続ける場合や、プロジェクトに独自の `.npmrc` がある場合も同様です。
+
+```sh
+npm --version
+npm config get min-release-age
+npm config get before
+```
+
+npm は **11.10.0 以上**が必須です。`before` が未設定（`null` など）なら `min-release-age` が `7`、日時が設定されているなら現在の 7 日前（前後 6 時間以内）であることを確認します。コマンドが失敗するか条件を満たさない場合は導入を保留し、Node.js の選択と npm の設定を見直してください。
+
 ## gh の確認
 
 macOS ARM64 は `/opt/homebrew/bin/gh`、Ubuntu x64・ARM64 は Linuxbrew 撤去まで `/home/linuxbrew/.linuxbrew/bin/gh` を使います。次は Bash の例です。`brew --prefix` が想定と異なる場合は先に Homebrew の選択を確認してください。
@@ -31,7 +81,7 @@ ls -l "$prefix/bin/gh"
 3. 他の更新作業を止め、本人だけが読める場所に `~/.config/mise/{config.toml,mise.lock}` と下記の mise データを元の場所に残したままバックアップします。存在しなかったものも記録し、権限とリンクを保ちます。以下は標準のデータディレクトリ `~/.local/share/mise` からの相対パスです。配置が異なる場合は実際のパスを確認します。
    - `installs/aqua-cli-cli` 全体と `shims/gh`。実体や所有元が想定外なら止めます。
    - `installs/.mise-installs.toml` と、比較用に他のインストールのリンク一覧・shim 一覧。
-4. [適用手順](../AGENTS.md#chezmoi-operations)に従い、source を明示して設定と lock の2ファイルだけを diff・dry-run し、承認後に `--exclude=scripts` で反映して読み返します。`DOTFILES_INSTALL_PACKAGES` は設定しません。両ファイルが揃う前に失敗した場合も復旧手順に進みます。
+4. [npm の検証](#npm-の検証)に従って `~/.npmrc` と検証スクリプトの配置を先に確認します。[適用手順](../AGENTS.md#chezmoi-operations)に従い、source を明示して設定と lock の2ファイルだけを diff・dry-run し、承認後に `--exclude=scripts` で反映して読み返します。`DOTFILES_INSTALL_PACKAGES` は設定しません。両ファイルが揃う前に失敗した場合も復旧手順に進みます。
 5. 手順 2 の各版について `mise uninstall --dry-run aqua:cli/cli@2.108.0`（版は実際の値）で対象を照合します。全版が不要で、`installs/aqua-cli-cli` がその実体と専用の管理情報だけを含む通常のディレクトリなら、同じファイルシステム上で `installs` の外にある本人専用の退避先に、未使用の名前でディレクトリごと移し、`mise reshim` を実行します。既に実体がなければ再生成だけ行います。`shims/gh` が消えたことと、他のツールのリンク・shim が変わっていないことを確認します。差分が想定外なら復旧に進みます。
 6. 一時的な PATH を継承しない新しいログインシェルと、普段の更新コマンドを起動する非対話環境の両方で `type -a gh`、`gh --version`、`gh auth status --hostname github.com --active` を実行し、手順 1 の実体・版・アカウントと照合します。ホームで `mise ls --current` と `mise ls --missing` を確認します。[mise の候補確認](#更新-lock-の-bump)で認証連携を、[通常の更新](homebrew-update.md)で公式 Core Bottle の来歴検証が有効で成功したことを確認します。更新の終了コードだけで判断せず、検証の証跡が取れなければ未確認とします。確認が済むまで退避内容を保持します。
 
@@ -127,7 +177,7 @@ cooldown は mise が持つ公開日で判定されます。この日付は、�
 
 そのため、候補に出た version は、upstream の実際の公開日時 (GitHub release など) を確認し、48 時間たっていなければ、cooldown の省略と同じ条件で判断します。
 
-レビュー後に commit し、PR を merge してから、各マシンで `chezmoi apply` → home で `mise install` を実行し、`mise ls --missing` が終了コード 0 で何も表示しないことを確認します。apply は lock を配置するだけで、ツールは入れ替わりません (`auto_install` は無効)。apply の後は lock の新しい version で解決されるため、`mise install` までの間、更新したツールは未導入になります (`mise ls --missing` に出ます)。apply の後は続けて `mise install` を実行してください。
+レビュー後に commit し、PR を merge してから、各マシンで `chezmoi apply` → home で `mise install` を実行し、`mise ls --missing` が終了コード 0 で何も表示しないことを確認します。[mise.lock だけを適用する場合](#miselock-だけを適用する場合)は上記の `verify` 付きのコマンドを使います。apply は lock を配置するだけで、ツールは入れ替わりません (`auto_install` は無効)。apply の後は lock の新しい version で解決されるため、`mise install` までの間、更新したツールは未導入になります (`mise ls --missing` に出ます)。apply の後は続けて `mise install` を実行してください。
 
 ## CLI の追加
 
@@ -146,10 +196,12 @@ macOS で一度だけ行います。shell は「mise が PATH にある」「mis
    ```sh
    cd ~
    MISE_IGNORED_CONFIG_PATHS="$HOME/.tool-versions" mise install
-   MISE_IGNORED_CONFIG_PATHS="$HOME/.tool-versions" mise ls --missing   # 何も表示されなければ成功
+   MISE_IGNORED_CONFIG_PATHS="$HOME/.tool-versions" mise ls --missing   # mise install が成功した後に実行
    ```
 
-   home で実行するのは、プロジェクト内だと mise がそのプロジェクトの設定を読み、global のツールが入らないまま成功しうるためです。asdf が使う `~/.tool-versions` はこの時点では残し、mise にだけ無視させます (読ませると旧 exact version や mise で管理しない tmux / poetry まで導入しようとします)。失敗したら asdf のまま止めます (shell は切り替わっていません)
+   home で実行するのは、プロジェクト内だと mise がそのプロジェクトの設定を読み、global のツールが入らないまま成功しうるためです。asdf が使う `~/.tool-versions` はこの時点では残し、mise にだけ無視させます (読ませると旧 exact version や mise で管理しない tmux / poetry まで導入しようとします)。
+
+   npm の検証などで失敗したら、`~/.tool-versions` を残して asdf のまま止めます。原因を直したら、ホームで上記の `MISE_IGNORED_CONFIG_PATHS="$HOME/.tool-versions" mise install` を再実行します。導入に成功し、同じ設定で `mise ls --missing` が何も表示せず正常終了した場合だけ、手順 4 に進みます。
 4. 成功したら `~/.tool-versions` を退避する (例: `mv ~/.tool-versions ~/.tool-versions.asdf-backup`)。以後に開いた shell は mise に切り替わります
 5. 普段使うプロジェクトで `mise install` を実行し、要求 version の導入と動作を確認する (mise は asdf の install を再利用しません)
 6. 新しい shell で `mise config ls` / `mise ls --current` の解決元が `~/.config/mise/config.toml` (またはプロジェクトの設定) であること、Java を指定したプロジェクトで `mise which java` と `JAVA_HOME` が同じ JDK を指すこと、fish で `functions -q __mise_env_eval` が失敗する (Homebrew の自動 `mise activate` が止まっている) ことを確認する
@@ -165,7 +217,7 @@ asdf に戻すには `mv ~/.tool-versions.asdf-backup ~/.tool-versions` を実�
 
 1. 現在の `~/.bashrc`、mise 設定、親ディレクトリの権限・symlink・不在状態を source 外へ保存する。source の絶対パス・HEAD とファイルの path/type/mode/hash/symlink を manifest に記録する
 2. `gh auth status` と Homebrew の attestation 検証が有効なことを確認し、対象・依存への影響に合意して `brew install mise` を実行する。`mise lock --help` と source の設定を使った `mise settings ls` で必要機能を確認する。検証の無効化や別 installer への迂回はしない
-3. 生 diff、対象の template・modifier・hook を確認後、`chezmoi --source <absolute-source> --exclude=scripts` を使って mise の `config.toml` と `mise.lock` だけを diff・dry-run する。親ディレクトリの mode も確認し、manifest の再照合・明示合意後にこの2ファイルだけを apply する。`~/.bashrc` は旧版のまま保持する
+3. [npm の検証](#npm-の検証)に従って `~/.npmrc` と検証スクリプトの配置を先に確認する。生 diff、対象の template・modifier・hook を確認後、`chezmoi --source <absolute-source> --exclude=scripts` を使って mise の `config.toml` と `mise.lock` だけを diff・dry-run する。親ディレクトリの mode も確認し、manifest の再照合・明示合意後にこの2ファイルだけを apply する。`~/.bashrc` は旧版のまま保持する
 4. home で `mise config ls` の解決元を確認して `mise install` を実行する。`mise ls --missing` の正常終了と不足ゼロ、`mise exec -- <command>` による全ツールの実体・version と lock の一致、配置した設定と source の一致を確認する
 5. 使用するプロジェクトでは設定・hook・導入予定を確認し、想定外のツールがないことを確かめてから `mise install` する。管理ファイルは変更しない。例: zig-keyboard-lab の Zig 0.15.1、briefer の Bun 1.3.9。exact request は cooldown の対象外なので指定内容もレビューする
 6. 全導入・検証の成功後、manifest と適用先を再照合し、`~/.bashrc` だけを diff・dry-run・明示合意後に apply する。新規の対話/login bash と非対話の子 bash で解決元と version を確認する。mise shims が入り asdf shims が外れること、Homebrew Bash の優先と Java を指定したプロジェクトでの対話プロンプト後の `JAVA_HOME` を確認する

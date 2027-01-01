@@ -5,15 +5,20 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
-  SCRIPT="$REPO_ROOT/.chezmoiscripts/run_after_check-npm-cooldown.sh"
-  STUB_DIR="$BATS_TEST_TMPDIR/stubs"
+  SCRIPT="$REPO_ROOT/dot_local/bin/executable_check-npm-cooldown"
+  export MISE_TOOL_INSTALL_PATH="$BATS_TEST_TMPDIR/node install"
+  STUB_DIR="$MISE_TOOL_INSTALL_PATH/bin"
   mkdir -p "$STUB_DIR"
   export SCRIPT STUB_DIR
+  write_node_stub
 }
 
 write_npm_stub() {
   cat > "$STUB_DIR/npm" <<'STUB'
 #!/usr/bin/env sh
+if [ -n "${NPM_STUB_CALL_LOG:-}" ]; then
+  echo "$*" >> "$NPM_STUB_CALL_LOG"
+fi
 case "$1" in
   --version)
     if [ "${NPM_STUB_VERSION_FAIL:-0}" = 1 ]; then
@@ -67,12 +72,82 @@ run_gate() {
     "$SCRIPT"
 }
 
-@test "npm missing passes without requiring other tooling" {
-  run --separate-stderr env PATH="$STUB_DIR" "$SCRIPT"
+@test "a missing bundled npm fails even with another npm on PATH" {
+  local fallback="$BATS_TEST_TMPDIR/fallback"
+  mkdir -p "$fallback"
+  STUB_DIR="$fallback" write_npm_stub
+  run --separate-stderr env PATH="$fallback:/usr/bin:/bin" "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"missing executable: $STUB_DIR/npm"* ]]
+}
+
+@test "a directory at bin/npm fails without running another npm on PATH" {
+  local fallback="$BATS_TEST_TMPDIR/fallback"
+  mkdir "$fallback" "$STUB_DIR/npm"
+  STUB_DIR="$fallback" write_npm_stub
+  export NPM_STUB_CALL_LOG="$BATS_TEST_TMPDIR/calls"
+  run --separate-stderr env PATH="$fallback:/usr/bin:/bin" "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"missing executable: $STUB_DIR/npm"* ]]
+  [ ! -e "$NPM_STUB_CALL_LOG" ]
+}
+
+@test "a directory at bin/node fails even with another node on PATH" {
+  local fallback="$BATS_TEST_TMPDIR/fallback"
+  mkdir "$fallback"
+  mv "$STUB_DIR/node" "$fallback/node"
+  mkdir "$STUB_DIR/node"
+  write_npm_stub
+  run --separate-stderr env PATH="$fallback:/usr/bin:/bin" "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"missing executable: $STUB_DIR/node"* ]]
+}
+
+@test "a bundled npm symlink to an executable file passes" {
+  write_npm_stub
+  mv "$STUB_DIR/npm" "$STUB_DIR/npm-cli.js"
+  ln -s npm-cli.js "$STUB_DIR/npm"
+  run_gate
   [ "$status" -eq 0 ]
 }
 
-@test "npm --version failure blocks apply" {
+@test "Node postinstall checks the selected npm on install, update and retry" {
+  local config="$REPO_ROOT/private_dot_config/mise/config.toml"
+  local hook home="$BATS_TEST_TMPDIR/home with spaces"
+  [ ! -e "$REPO_ROOT/.chezmoiscripts/run_after_check-npm-cooldown.sh" ]
+  hook=$(python3 - "$config" <<'PY'
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as config:
+    hook = tomllib.load(config)["tools"]["node"]["postinstall"]
+if hook["when"] != "always":
+    sys.exit("Node postinstall must run on every install")
+print(hook["run"])
+PY
+  )
+  [ -n "$hook" ]
+  mkdir -p "$home/.local/bin"
+  cp "$SCRIPT" "$home/.local/bin/check-npm-cooldown"
+  write_npm_stub
+  run env HOME="$home" sh -c "$hook"
+  [ "$status" -eq 0 ]
+
+  export MISE_TOOL_INSTALL_PATH="$BATS_TEST_TMPDIR/new"
+  printf '#!/bin/sh\nexit 2\n' > "$STUB_DIR/npm"
+  export PATH="$STUB_DIR:$PATH"
+  STUB_DIR="$MISE_TOOL_INSTALL_PATH/bin"
+  mkdir -p "$STUB_DIR"
+  write_node_stub
+  write_npm_stub
+  run env HOME="$home" NPM_STUB_MIN_RELEASE_AGE=0 sh -c "$hook"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"npm cooldown not effective"* ]]
+  run env HOME="$home" sh -c "$hook"
+  [ "$status" -eq 0 ]
+}
+
+@test "npm --version failure blocks install" {
   write_npm_stub
   export NPM_STUB_VERSION_FAIL=1
 
@@ -81,7 +156,7 @@ run_gate() {
   [[ "$stderr" == *"npm --version' failed"* ]]
 }
 
-@test "unparseable npm version blocks apply" {
+@test "unparseable npm version blocks install" {
   write_npm_stub
   export NPM_STUB_VERSION=not-a-version
 
@@ -90,7 +165,7 @@ run_gate() {
   [[ "$stderr" == *"cannot parse npm version"* ]]
 }
 
-@test "npm versions below 11.10.0 block apply" {
+@test "npm versions below 11.10.0 block install" {
   write_npm_stub
 
   export NPM_STUB_VERSION=10.9.0
@@ -116,7 +191,7 @@ run_gate() {
   done
 }
 
-@test "effective min-release-age override blocks apply" {
+@test "effective min-release-age override blocks install" {
   write_npm_stub
   export NPM_STUB_MIN_RELEASE_AGE=0
   export NPM_STUB_BEFORE=null
@@ -124,12 +199,11 @@ run_gate() {
   run_gate
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"npm cooldown not effective"* ]]
-  [[ "$stderr" == *"min-release-age=0"* ]]
+  grep -Eq '(^|[[:space:]])min-release-age=0[[:space:]]*$' <<< "$stderr"
 }
 
 @test "effective before window is validated" {
   write_npm_stub
-  write_node_stub
   export NPM_STUB_MIN_RELEASE_AGE=null
   export NPM_STUB_BEFORE="2026-05-26T00:00:00.000Z"
 

@@ -119,6 +119,19 @@ jobs:
           echo ""
           echo "OK: Configuration appears valid"
 
+      - name: Verify mise binary
+        env:
+          VERSION: "2026.12.5"
+          SHA256: "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624"
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL "https://github.com/jdx/mise/releases/download/v$VERSION/mise-v$VERSION-linux-x64" -o mise
+          echo "$SHA256  mise" | sha256sum --check -
+          chmod +x mise
+      - name: Test Node installation and npm cooldown in an isolated home
+        timeout-minutes: 5
+        run: bash tests/mise/npm-cooldown.sh "$RUNNER_TEMP/mise"
+
   codex-pr-review-bundle:
     name: Codex pr-review Bundle
     runs-on: ubuntu-latest
