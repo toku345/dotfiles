@@ -14,7 +14,27 @@
 
 検証に失敗したら更新は未完了です。原因を直してから、同じディレクトリで元の `mise install` コマンドを再実行してください。ツールの選択に使った引数や mise の設定は、asdf からの移行時に指定する `MISE_IGNORED_CONFIG_PATHS` も含めて維持します。
 
-初めてこの設定に移行するときは、lock だけの更新や下記の限定適用の前に、`~/.npmrc` と検証スクリプトも配置済みか確認してください。未配置なら両ファイルを先に個別に [適用](../AGENTS.md#chezmoi-operations) します。スクリプトがないと postinstall が失敗します。
+スクリプトがないと `postinstall` が失敗しますが、古い `config.toml` に `postinstall` がないと、npm を検証せずに `mise install` が成功します。初回移行で設定と lock を一緒に限定適用する場合は、先に `~/.npmrc` と `~/.local/bin/check-npm-cooldown` の配置を確認し、未配置なら個別に [適用](../AGENTS.md#chezmoi-operations) してください。
+
+### mise.lock だけを適用する場合
+
+毎回、次の3ファイルが merge 後の main と一致することを `chezmoi verify` で確認します。
+
+- `~/.config/mise/config.toml` — Node の `postinstall` が `when = "always"` で検証スクリプトを呼び出す
+- `~/.npmrc` — `min-release-age=7` を設定する
+- `~/.local/bin/check-npm-cooldown` — 検証スクリプトが実行可能な状態で配置されている
+
+[適用手順](../AGENTS.md#chezmoi-operations)に従い、merge を取り込んだ main の checkout の絶対パスを `REPO` に設定し直します。まず下記の `&&` より前の `verify` だけを実行します。成功したら lock だけの diff と dry-run を確認し、適用の承認と manifest の再照合を経て、次のコマンド全体を実行します。
+
+```sh
+chezmoi --source "$REPO" verify --exclude=scripts \
+  "$HOME/.config/mise/config.toml" \
+  "$HOME/.npmrc" \
+  "$HOME/.local/bin/check-npm-cooldown" &&
+chezmoi --source "$REPO" apply --exclude=scripts "$HOME/.config/mise/mise.lock"
+```
+
+`verify` が失敗したら lock の適用を止めます。npm に関係しない差分でも停止するため、原因を確認し、必要な移行は lock 更新と分けて行ってください。適用後は同じ source で lock を読み返し、ホームでの `mise install` で npm の実効値を検証します。
 
 ### シェルで使う npm の確認
 
@@ -157,7 +177,7 @@ cooldown は mise が持つ公開日で判定されます。この日付は、�
 
 そのため、候補に出た version は、upstream の実際の公開日時 (GitHub release など) を確認し、48 時間たっていなければ、cooldown の省略と同じ条件で判断します。
 
-レビュー後に commit し、PR を merge してから、各マシンで `chezmoi apply` → home で `mise install` を実行し、`mise ls --missing` が終了コード 0 で何も表示しないことを確認します。apply は lock を配置するだけで、ツールは入れ替わりません (`auto_install` は無効)。apply の後は lock の新しい version で解決されるため、`mise install` までの間、更新したツールは未導入になります (`mise ls --missing` に出ます)。apply の後は続けて `mise install` を実行してください。
+レビュー後に commit し、PR を merge してから、各マシンで `chezmoi apply` → home で `mise install` を実行し、`mise ls --missing` が終了コード 0 で何も表示しないことを確認します。[mise.lock だけを適用する場合](#miselock-だけを適用する場合)は上記の `verify` 付きのコマンドを使います。apply は lock を配置するだけで、ツールは入れ替わりません (`auto_install` は無効)。apply の後は lock の新しい version で解決されるため、`mise install` までの間、更新したツールは未導入になります (`mise ls --missing` に出ます)。apply の後は続けて `mise install` を実行してください。
 
 ## CLI の追加
 
